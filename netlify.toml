@@ -11,6 +11,9 @@
   publish = "dist"
   functions = "../netlify/functions"
 
+[build.environment]
+  NODE_VERSION = "22"
+
 # availability-building.js reads buildings_data.json off disk via
 # path.join(__dirname, …). The bundler's static analysis usually catches that,
 # but the data file moved (root public/ -> rooms-redesign/public/) when the
