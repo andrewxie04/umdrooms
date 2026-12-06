@@ -8,7 +8,7 @@
 // and leave a sliver for the rooms list. Back restores the browse chrome.
 
 import { useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, m } from 'framer-motion';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { APPLE_SPRING } from '@/lib/motion';
 import { Button } from '@/components/ui/button';
@@ -39,7 +39,7 @@ export function BrowsePanel() {
   return (
     <AnimatePresence mode="popLayout" initial={false}>
       {showDetail && loadingStatus !== 'error' ? (
-        <motion.div
+        <m.div
           key="building-detail"
           initial={{ opacity: 0, x: 16 }}
           animate={{ opacity: 1, x: 0 }}
@@ -48,9 +48,9 @@ export function BrowsePanel() {
           className="flex min-h-0 flex-1 flex-col"
         >
           <BuildingDetail />
-        </motion.div>
+        </m.div>
       ) : (
-        <motion.div
+        <m.div
           key="building-browse"
           initial={{ opacity: 0, x: -12 }}
           animate={{ opacity: 1, x: 0 }}
@@ -85,7 +85,7 @@ export function BrowsePanel() {
               {showDetail ? <BuildingDetail /> : <BuildingList onScrolledChange={setListScrolled} />}
             </>
           )}
-        </motion.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

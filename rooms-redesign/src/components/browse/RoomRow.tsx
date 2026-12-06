@@ -8,7 +8,7 @@ import { scheduleEnd, campusFormat } from '@/lib/schedule';
 // event list with per-event expand/collapse.
 
 import { memo, useCallback, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, m } from 'framer-motion';
 import { BookOpen, ChevronDown, Clock3, ExternalLink, Share2, Star } from 'lucide-react';
 import { APPLE_SPRING_GENTLE, APPLE_SPRING_QUICK } from '@/lib/motion';
 import { cn } from '@/lib/utils';
@@ -222,7 +222,7 @@ export const RoomRow = memo(function RoomRow({
           )}
         >
           {isLibCal && (
-            <motion.button
+            <m.button
               type="button"
               whileTap={{ scale: 0.94 }}
               transition={APPLE_SPRING_QUICK}
@@ -232,10 +232,10 @@ export const RoomRow = memo(function RoomRow({
             >
               <BookOpen className="size-3" strokeWidth={1.75} />
               {bookingAction}
-            </motion.button>
+            </m.button>
           )}
 
-          <motion.button
+          <m.button
             type="button"
             whileTap={{ scale: 0.85 }}
             transition={APPLE_SPRING_QUICK}
@@ -252,9 +252,9 @@ export const RoomRow = memo(function RoomRow({
             )}
           >
             <Star className={cn('size-3.5', isFavorite && 'fill-current')} strokeWidth={1.65} />
-          </motion.button>
+          </m.button>
 
-          <motion.span
+          <m.span
             animate={{ rotate: expanded ? 180 : 0 }}
             transition={APPLE_SPRING_QUICK}
             className={cn(
@@ -263,7 +263,7 @@ export const RoomRow = memo(function RoomRow({
             )}
           >
             <ChevronDown className="size-3.5" strokeWidth={1.75} />
-          </motion.span>
+          </m.span>
         </div>
 
         {showFreeUntil && (
@@ -284,7 +284,7 @@ export const RoomRow = memo(function RoomRow({
 
       <AnimatePresence initial={false}>
         {expanded && (
-          <motion.div
+          <m.div
             key="room-expanded"
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
@@ -341,7 +341,7 @@ export const RoomRow = memo(function RoomRow({
                   )}
               </div>
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </div>

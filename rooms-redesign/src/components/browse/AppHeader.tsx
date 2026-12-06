@@ -3,7 +3,7 @@
 // Smoothly collapses on scroll so the list & search stay effortless.
 
 import { memo, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, m } from 'framer-motion';
 import {
   BookOpen,
   Car,
@@ -104,7 +104,7 @@ export const AppHeader = memo(function AppHeader({ collapsed = false }: { collap
   const btnSize = compactPointerControls ? 'size-7' : 'size-9';
 
   return (
-    <motion.header
+    <m.header
       initial={false}
       animate={{
         height: collapsed ? 0 : 'auto',
@@ -129,7 +129,7 @@ export const AppHeader = memo(function AppHeader({ collapsed = false }: { collap
 
         <div className={cn('flex shrink-0 items-center', hasSidePanel ? 'gap-0.5' : 'gap-1')}>
           <div ref={layersRef} className="relative">
-            <motion.button
+            <m.button
               ref={layersBtnRef}
               type="button"
               whileTap={{ scale: 0.90 }}
@@ -149,11 +149,11 @@ export const AppHeader = memo(function AppHeader({ collapsed = false }: { collap
               {hasCustomLayers && (
                 <span aria-hidden className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-primary" />
               )}
-            </motion.button>
+            </m.button>
 
             <AnimatePresence>
               {menuOpen && (
-                <motion.div
+                <m.div
                   role="dialog"
                   aria-label="Map layers menu"
                   initial={{ opacity: 0, y: -6, scale: 0.96 }}
@@ -228,12 +228,12 @@ export const AppHeader = memo(function AppHeader({ collapsed = false }: { collap
                       <span>Map guide & credits</span>
                     </button>
                   </div>
-                </motion.div>
+                </m.div>
               )}
             </AnimatePresence>
           </div>
 
-          <motion.button
+          <m.button
             type="button"
             whileTap={{ scale: 0.90 }}
             transition={APPLE_SPRING_QUICK}
@@ -243,9 +243,9 @@ export const AppHeader = memo(function AppHeader({ collapsed = false }: { collap
             className={cn('relative inline-flex items-center justify-center rounded-full text-foreground/65 transition-colors hover:bg-foreground/[0.07] hover:text-foreground', btnSize)}
           >
             <Star className={cn(hasSidePanel ? 'size-[15px]' : 'size-[17px]', hasFavorites && 'text-status-opening-soon')} strokeWidth={1.65} />
-          </motion.button>
+          </m.button>
 
-          <motion.button
+          <m.button
             type="button"
             whileTap={{ scale: 0.90 }}
             transition={APPLE_SPRING_QUICK}
@@ -256,7 +256,7 @@ export const AppHeader = memo(function AppHeader({ collapsed = false }: { collap
             className={cn('relative inline-flex items-center justify-center rounded-full text-foreground/65 transition-colors hover:bg-foreground/[0.07] hover:text-foreground', btnSize)}
           >
             <AnimatePresence mode="wait" initial={false}>
-              <motion.span
+              <m.span
                 key={timeState}
                 initial={{ opacity: 0, scale: 0.7, rotate: -20 }}
                 animate={{ opacity: 1, scale: 1, rotate: 0 }}
@@ -265,7 +265,7 @@ export const AppHeader = memo(function AppHeader({ collapsed = false }: { collap
                 className="inline-flex items-center justify-center"
               >
                 <TimeIcon className={cn(hasSidePanel ? 'size-[15px]' : 'size-[17px]')} strokeWidth={1.65} />
-              </motion.span>
+              </m.span>
             </AnimatePresence>
             {timeState === 'auto' && (
               <span
@@ -273,9 +273,9 @@ export const AppHeader = memo(function AppHeader({ collapsed = false }: { collap
                 className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-status-available ring-1 ring-background"
               />
             )}
-          </motion.button>
+          </m.button>
         </div>
       </div>
-    </motion.header>
+    </m.header>
   );
 });

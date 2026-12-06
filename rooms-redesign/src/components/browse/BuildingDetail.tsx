@@ -6,7 +6,7 @@ import { prefetchIribeInterior } from '@/components/interior/prefetch';
 // shortcut, and the building's full room list, available-first.
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
+import { m } from 'framer-motion';
 import { ChevronLeft, Footprints, MapPin, Navigation, RefreshCw, Star } from 'lucide-react';
 import { APPLE_SPRING_QUICK } from '@/lib/motion';
 import { Button } from '@/components/ui/button';
@@ -277,7 +277,7 @@ export const BuildingDetail = memo(function BuildingDetail() {
         <div ref={contentRef}>
           <div className="apple-hairline border-b px-4 pb-3.5 pt-1.5 sm:px-4">
             {building.code === 'IRB' && (
-              <motion.button
+              <m.button
                 type="button"
                 whileTap={{ scale: 0.97 }}
                 transition={APPLE_SPRING_QUICK}
@@ -285,7 +285,7 @@ export const BuildingDetail = memo(function BuildingDetail() {
                 className="mb-3.5 flex h-11 w-full items-center justify-between rounded-[12px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] px-4 text-[14px] font-semibold text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.35),0_2px_6px_rgba(0,136,255,0.28)] transition-opacity hover:opacity-90 sm:h-9 sm:rounded-[10px] sm:px-3.5 sm:text-[13px]"
               >
                 Enter 3D building <span aria-hidden>↗</span>
-              </motion.button>
+              </m.button>
             )}
             <h2 className="mac-title1 break-words text-foreground">
               {building.name}

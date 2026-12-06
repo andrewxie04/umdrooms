@@ -57,7 +57,7 @@ export default defineConfig(({ command }) => ({
           ) {
             return "vendor-motion";
           }
-          if (normalized.includes("/node_modules/three/")) {
+          if (normalized.includes("/node_modules/three/build/")) {
             return "vendor-three";
           }
           if (
@@ -68,7 +68,7 @@ export default defineConfig(({ command }) => ({
           }
           if (
             normalized.includes("/node_modules/lucide-react/") ||
-            normalized.includes("/node_modules/@radix-ui/") ||
+            normalized.includes("/node_modules/@radix-ui/react-slot/") ||
             normalized.includes("/node_modules/tailwind-merge/") ||
             normalized.includes("/node_modules/clsx/") ||
             normalized.includes("/node_modules/class-variance-authority/") ||

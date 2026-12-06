@@ -25,7 +25,7 @@
 //     OSM attribution sits in the info sheet beside the other data credits.
 
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, m } from 'framer-motion';
 import { Compass, MapPinned, Minus, Plus, RotateCcw } from 'lucide-react';
 import { APPLE_SPRING_QUICK } from '@/lib/motion';
 import { useCampusStore, type CampusStore } from '@/lib/store';
@@ -1514,7 +1514,7 @@ export default function CampusMap3D() {
       {sceneState === 'ready' ? (
         <div className="absolute right-4 top-4 z-20 flex touch-none flex-col items-end gap-2 opacity-95 transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100 max-[479px]:right-3 max-[479px]:top-[max(0.75rem,env(safe-area-inset-top))]">
           <div className="apple-glass-hud flex flex-col items-center rounded-full p-[3px]">
-            <motion.button
+            <m.button
               type="button"
               whileTap={{ scale: 0.90 }}
               transition={APPLE_SPRING_QUICK}
@@ -1524,10 +1524,10 @@ export default function CampusMap3D() {
               aria-label={is3D ? 'Switch to 2D view' : 'Switch to 3D view'}
             >
               {is3D ? '2D' : '3D'}
-            </motion.button>
+            </m.button>
             <AnimatePresence initial={false}>
               {showCompass && (
-                <motion.div
+                <m.div
                   key="compass-group"
                   initial={{ opacity: 0, scale: 0.75 }}
                   animate={{ opacity: 1, scale: 1 }}
@@ -1536,7 +1536,7 @@ export default function CampusMap3D() {
                   className="flex flex-col items-center"
                 >
                   <span aria-hidden className="my-0.5 h-[0.5px] w-4 bg-black/[0.11] dark:bg-white/[0.15]" />
-                  <motion.button
+                  <m.button
                     type="button"
                     whileTap={{ scale: 0.90 }}
                     transition={APPLE_SPRING_QUICK}
@@ -1548,12 +1548,12 @@ export default function CampusMap3D() {
                     <span ref={setCompassIconRef} className="inline-flex items-center justify-center">
                       <Compass className="h-[14px] w-[14px] max-[479px]:h-[16px] max-[479px]:w-[16px]" strokeWidth={1.65} aria-hidden />
                     </span>
-                  </motion.button>
-                </motion.div>
+                  </m.button>
+                </m.div>
               )}
             </AnimatePresence>
             <span aria-hidden className="my-0.5 h-[0.5px] w-4 bg-black/[0.11] dark:bg-white/[0.15]" />
-            <motion.button
+            <m.button
               type="button"
               whileTap={{ scale: 0.90 }}
               transition={APPLE_SPRING_QUICK}
@@ -1575,10 +1575,10 @@ export default function CampusMap3D() {
                   strokeLinejoin="round"
                 />
               </svg>
-            </motion.button>
+            </m.button>
           </div>
           <div className="apple-glass-hud flex flex-col items-center rounded-full p-[3px] max-[479px]:hidden">
-            <motion.button
+            <m.button
               type="button"
               whileTap={{ scale: 0.90 }}
               transition={APPLE_SPRING_QUICK}
@@ -1588,9 +1588,9 @@ export default function CampusMap3D() {
               aria-label="Zoom in"
             >
               <Plus className="h-[14px] w-[14px]" strokeWidth={1.65} aria-hidden />
-            </motion.button>
+            </m.button>
             <span aria-hidden className="my-0.5 h-[0.5px] w-4 bg-black/[0.11] dark:bg-white/[0.15] max-[479px]:mx-0.5 max-[479px]:my-0 max-[479px]:h-4 max-[479px]:w-[0.5px]" />
-            <motion.button
+            <m.button
               type="button"
               whileTap={{ scale: 0.90 }}
               transition={APPLE_SPRING_QUICK}
@@ -1600,7 +1600,7 @@ export default function CampusMap3D() {
               aria-label="Zoom out"
             >
               <Minus className="h-[14px] w-[14px]" strokeWidth={1.65} aria-hidden />
-            </motion.button>
+            </m.button>
           </div>
         </div>
       ) : null}

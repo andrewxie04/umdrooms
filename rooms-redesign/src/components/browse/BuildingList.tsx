@@ -4,7 +4,7 @@
 // initial data load is in flight.
 
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, m } from 'framer-motion';
 import { Building2, CarFront, ChevronDown, ChevronRight, House, RefreshCw, Star, UtensilsCrossed } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -641,7 +641,7 @@ export const BuildingList = memo(function BuildingList({ onScrolledChange }: { o
               </button>
               <AnimatePresence initial={false}>
                 {closedExpanded && (
-                  <motion.div
+                  <m.div
                     key="unavailable-buildings"
                     initial={{ opacity: 0, height: 0 }}
                     animate={{ opacity: 1, height: 'auto' }}
@@ -666,7 +666,7 @@ export const BuildingList = memo(function BuildingList({ onScrolledChange }: { o
                         />
                       ))}
                     </div>
-                  </motion.div>
+                  </m.div>
                 )}
               </AnimatePresence>
             </section>

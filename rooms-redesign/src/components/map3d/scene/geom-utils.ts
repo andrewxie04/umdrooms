@@ -72,13 +72,15 @@ export function ringToShapePoints(ring: [number, number][], proj: Projection): T
  */
 export function withColor(geom: THREE.BufferGeometry, color: THREE.Color): THREE.BufferGeometry {
   const g = geom.index ? geom.toNonIndexed() : geom;
+  if (g !== geom) geom.dispose();
   g.deleteAttribute('uv');
   const count = g.getAttribute('position').count;
   const arr = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    arr[i * 3] = color.r;
-    arr[i * 3 + 1] = color.g;
-    arr[i * 3 + 2] = color.b;
+  const { r, g: gr, b } = color;
+  for (let i = 0; i < arr.length; i += 3) {
+    arr[i] = r;
+    arr[i + 1] = gr;
+    arr[i + 2] = b;
   }
   g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
   return g;
@@ -94,12 +96,71 @@ export function mergeAll(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
 /** Shape-space footprint ring -> extruded solid, y-up world orientation. */
 export function extrudeFootprint(pts: THREE.Vector2[], depth: number): THREE.BufferGeometry {
-  const geom = new THREE.ExtrudeGeometry(new THREE.Shape(pts), {
-    depth,
-    bevelEnabled: false,
-    curveSegments: 1,
-  });
-  geom.rotateX(-Math.PI / 2); // (x, north, depth) -> (x, up=depth, z=-north)
+  const n = pts.length;
+  if (n < 3) return new THREE.BufferGeometry();
+  const sign = signedArea(pts) >= 0 ? 1 : -1;
+  const faces = THREE.ShapeUtils.triangulateShape(pts, []);
+  let validEdges = 0;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    if (Math.hypot(b.x - a.x, b.y - a.y) >= 1e-6) validEdges++;
+  }
+  const totalVerts = faces.length * 6 + validEdges * 6;
+  if (totalVerts === 0) return new THREE.BufferGeometry();
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  let o = 0;
+
+  // Bottom cap (y = 0, normal -Y) & top cap (y = depth, normal +Y).
+  for (let f = 0; f < faces.length; f++) {
+    const [ia, ib, ic] = faces[f];
+    const a = pts[ia];
+    const b = pts[ib];
+    const c = pts[ic];
+    // Bottom (a, c, b)
+    positions[o] = a.x; positions[o + 1] = 0; positions[o + 2] = -a.y;
+    positions[o + 3] = c.x; positions[o + 4] = 0; positions[o + 5] = -c.y;
+    positions[o + 6] = b.x; positions[o + 7] = 0; positions[o + 8] = -b.y;
+    normals[o + 1] = -1; normals[o + 4] = -1; normals[o + 7] = -1;
+    o += 9;
+    // Top (a, b, c)
+    positions[o] = a.x; positions[o + 1] = depth; positions[o + 2] = -a.y;
+    positions[o + 3] = b.x; positions[o + 4] = depth; positions[o + 5] = -b.y;
+    positions[o + 6] = c.x; positions[o + 7] = depth; positions[o + 8] = -c.y;
+    normals[o + 1] = 1; normals[o + 4] = 1; normals[o + 7] = 1;
+    o += 9;
+  }
+
+  // Side walls.
+  for (let i = 0; i < n; i++) {
+    const a = sign > 0 ? pts[i] : pts[(i + 1) % n];
+    const b = sign > 0 ? pts[(i + 1) % n] : pts[i];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) continue;
+    const nx = dy / len;
+    const nz = dx / len;
+    const az = -a.y;
+    const bz = -b.y;
+    positions[o] = a.x; positions[o + 1] = 0; positions[o + 2] = az;
+    positions[o + 3] = b.x; positions[o + 4] = 0; positions[o + 5] = bz;
+    positions[o + 6] = b.x; positions[o + 7] = depth; positions[o + 8] = bz;
+    positions[o + 9] = a.x; positions[o + 10] = 0; positions[o + 11] = az;
+    positions[o + 12] = b.x; positions[o + 13] = depth; positions[o + 14] = bz;
+    positions[o + 15] = a.x; positions[o + 16] = depth; positions[o + 17] = az;
+    for (let k = 0; k < 18; k += 3) {
+      normals[o + k] = nx;
+      normals[o + k + 2] = nz;
+    }
+    o += 18;
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geom.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   return geom;
 }
 

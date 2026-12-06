@@ -24,7 +24,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { animate, motion, useMotionValue, useReducedMotion } from 'framer-motion';
+import { animate, m, useMotionValue, useReducedMotion } from 'framer-motion';
 import { PanelLeftClose, PanelLeftOpen, Search, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { APPLE_SPRING_GENTLE, APPLE_SPRING_QUICK } from '@/lib/motion';
@@ -421,7 +421,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   if (isSidePanel) {
     return (
       <div className="pointer-events-none fixed inset-0 z-20">
-        <motion.button
+        <m.button
           type="button"
           whileTap={{ scale: 0.94 }}
           transition={APPLE_SPRING_QUICK}
@@ -450,8 +450,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
           ) : (
             <PanelLeftClose className="size-3.5" strokeWidth={1.7} aria-hidden />
           )}
-        </motion.button>
-        <motion.aside
+        </m.button>
+        <m.aside
           id="campus-browse-panel"
           aria-label="Campus availability browser"
           aria-hidden={browsePanelHidden || undefined}
@@ -472,7 +472,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             : `apple-glass-panel pointer-events-auto absolute left-4 top-4 flex ${isBrowseMode ? 'min-h-[min(460px,calc(100dvh-2rem))] ' : ''}max-h-[calc(100dvh-2rem)] w-[min(352px,34vw)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[24px]`}${browsePanelHidden ? ' pointer-events-none' : ''}`}
         >
           {children}
-        </motion.aside>
+        </m.aside>
       </div>
     );
   }
@@ -485,7 +485,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   };
 
   const mobileSheet = (
-    <motion.section
+    <m.section
       role="region"
       aria-label="Campus availability browser"
       style={{ y: sheetY }}
@@ -530,7 +530,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
       >
         {children}
       </div>
-    </motion.section>
+    </m.section>
   );
 
   return (

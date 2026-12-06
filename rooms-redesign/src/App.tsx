@@ -11,7 +11,7 @@
 // ready — select the target, fly the camera to it, and clear the link.
 
 import { lazy, Suspense, useEffect } from 'react';
-import { MotionConfig } from 'framer-motion';
+import { LazyMotion, MotionConfig, domAnimation } from 'framer-motion';
 import { useInteriorStore } from './components/interior/store';
 const IribeInterior = lazy(() => import('./components/interior/IribeInterior'));
 import CampusMap3D from './components/map3d/CampusMap3D';
@@ -76,22 +76,24 @@ export default function App() {
     useCampusStore.setState({ pendingDeepLink: null });
   }, [loadingStatus, pendingDeepLink]);
 
-  if (interior) return <MotionConfig reducedMotion="user"><ErrorBoundary><Suspense fallback={<div className="flex h-full items-center justify-center bg-background">Opening Iribe…</div>}><IribeInterior /></Suspense></ErrorBoundary></MotionConfig>;
+  if (interior) return <LazyMotion features={domAnimation} strict><MotionConfig reducedMotion="user"><ErrorBoundary><Suspense fallback={<div className="flex h-full items-center justify-center bg-background">Opening Iribe…</div>}><IribeInterior /></Suspense></ErrorBoundary></MotionConfig></LazyMotion>;
 
   return (
-    <MotionConfig reducedMotion="user">
-      <ErrorBoundary>
-        <div className="relative h-full w-full overflow-hidden bg-background text-foreground">
-          <div className="absolute inset-0">
-            <CampusMap3D />
+    <LazyMotion features={domAnimation} strict>
+      <MotionConfig reducedMotion="user">
+        <ErrorBoundary>
+          <div className="relative h-full w-full overflow-hidden bg-background text-foreground">
+            <div className="absolute inset-0">
+              <CampusMap3D />
+            </div>
+            <AppShell>
+              <PanelRouter />
+            </AppShell>
+            <BootLoader />
+            {loadingStatus === 'ready' ? <Suspense fallback={null}><EasterEggs /></Suspense> : null}
           </div>
-          <AppShell>
-            <PanelRouter />
-          </AppShell>
-          <BootLoader />
-          {loadingStatus === 'ready' ? <Suspense fallback={null}><EasterEggs /></Suspense> : null}
-        </div>
-      </ErrorBoundary>
-    </MotionConfig>
+        </ErrorBoundary>
+      </MotionConfig>
+    </LazyMotion>
   );
 }

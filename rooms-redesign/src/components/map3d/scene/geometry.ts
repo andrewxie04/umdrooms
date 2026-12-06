@@ -610,15 +610,97 @@ function addRibbon(
   }
 }
 
+function addIndexedRibbon(
+  spec: RibbonSpec,
+  proj: Projection,
+  positions: number[],
+  normals: number[],
+  colors: number[],
+  indices: number[],
+): void {
+  if (!spec.line || spec.line.length < 2) return;
+  const ptsX: number[] = [];
+  const ptsZ: number[] = [];
+  for (let i = 0; i < spec.line.length; i++) {
+    const [lng, lat] = spec.line[i];
+    const p = proj.toLocalInto(lng, lat, ribbonScratchLocal);
+    const len = ptsX.length;
+    if (len > 0 && Math.hypot(ptsX[len - 1] - p.x, ptsZ[len - 1] - p.z) < 0.2) continue;
+    ptsX.push(p.x);
+    ptsZ.push(p.z);
+  }
+  const n = ptsX.length;
+  if (n < 2) return;
+
+  const halfW = Math.max(spec.width, spec.minWidth) / 2;
+  const y = spec.y;
+  const color = spec.color;
+
+  ensureRibbonScratch(n);
+  const segNX = ribbonSegNX;
+  const segNZ = ribbonSegNZ;
+  for (let i = 0; i < n - 1; i++) {
+    const dx = ptsX[i + 1] - ptsX[i];
+    const dz = ptsZ[i + 1] - ptsZ[i];
+    const len = Math.hypot(dx, dz) || 1;
+    segNX[i] = -dz / len;
+    segNZ[i] = dx / len;
+  }
+  const vertBase = positions.length / 3;
+  for (let j = 0; j < n; j++) {
+    let nx = 0;
+    let nz = 0;
+    let count = 0;
+    if (j > 0) {
+      nx += segNX[j - 1];
+      nz += segNZ[j - 1];
+      count++;
+    }
+    if (j < n - 1) {
+      nx += segNX[j];
+      nz += segNZ[j];
+      count++;
+    }
+    const nl = Math.hypot(nx, nz);
+    if (nl < 1e-6) {
+      nx = 0;
+      nz = 1;
+    } else {
+      nx /= nl;
+      nz /= nl;
+    }
+    let scale = 1;
+    if (count === 2) {
+      const dot = segNX[j - 1] * nx + segNZ[j - 1] * nz;
+      scale = Math.min(2.5, 1 / Math.max(dot, 0.4));
+    }
+    const w = halfW * scale;
+    const lx = ptsX[j] + nx * w;
+    const lz = ptsZ[j] + nz * w;
+    const rx = ptsX[j] - nx * w;
+    const rz = ptsZ[j] - nz * w;
+    positions.push(lx, y, lz, rx, y, rz);
+    normals.push(0, 1, 0, 0, 1, 0);
+    colors.push(color.r, color.g, color.b, color.r, color.g, color.b);
+  }
+  for (let i = 0; i < n - 1; i++) {
+    const b = vertBase + i * 2;
+    // Winding gives +y normals: (L_i, L_{i+1}, R_i) and (R_i, L_{i+1}, R_{i+1}).
+    indices.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+  }
+}
+
 function buildRibbonGeometry(
   positions: number[],
   normals: number[],
   colors: number[],
+  indices?: number[],
 ): THREE.BufferGeometry {
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  if (indices) geom.setIndex(indices);
   return geom;
 }
 
@@ -626,8 +708,9 @@ function buildRoads(data: CampusData, proj: Projection): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
   const colors: number[] = [];
+  const indices: number[] = [];
   for (const road of data.roads) {
-    addRibbon(
+    addIndexedRibbon(
       {
         line: road.line,
         width: road.width ?? 3,
@@ -639,9 +722,10 @@ function buildRoads(data: CampusData, proj: Projection): THREE.BufferGeometry {
       positions,
       normals,
       colors,
+      indices,
     );
   }
-  return buildRibbonGeometry(positions, normals, colors);
+  return buildRibbonGeometry(positions, normals, colors, indices);
 }
 
 // ---------------------------------------------------------------------------
@@ -727,8 +811,6 @@ function buildWater(data: CampusData, proj: Projection): THREE.BufferGeometry {
 function buildTrees(data: CampusData, proj: Projection): THREE.BufferGeometry {
   if (data.trees.length === 0) return new THREE.BufferGeometry();
 
-  const parts: THREE.BufferGeometry[] = [];
-  const seeds: number[] = [];
   const trunkColor = new THREE.Color(0x635342);
   const coniferLowerColor = new THREE.Color(0x425d47);
   const coniferUpperColor = new THREE.Color(0x567555);
@@ -738,8 +820,23 @@ function buildTrees(data: CampusData, proj: Projection): THREE.BufferGeometry {
   const evergreenBottom = evergreenFoliage.clone().multiplyScalar(0.84);
   const evergreenTop = evergreenFoliage.clone().lerp(COLORS.treeTop, 0.14);
 
-  // Pre-build ONE indexed smoothed icosahedron template instead of running
-  // mergeVertices() on 1,500+ individual tree crown lobes.
+  // Unit indexed templates stamped directly into typed arrays (no per-tree geometry
+  // objects, no non-indexed crown expansion — ~5x fewer vertices & colors).
+  const trunkTpl = new THREE.CylinderGeometry(0.78, 1, 1, 8);
+  trunkTpl.translate(0, 0.5, 0);
+  const trunkPosSrc = trunkTpl.getAttribute('position').array as Float32Array;
+  const trunkNormSrc = trunkTpl.getAttribute('normal').array as Float32Array;
+  const trunkIdxSrc = trunkTpl.index!.array;
+  const trunkVertCount = trunkPosSrc.length / 3;
+  const trunkIdxCount = trunkIdxSrc.length;
+
+  const coneTpl = new THREE.ConeGeometry(1, 1, 10);
+  const conePosSrc = coneTpl.getAttribute('position').array as Float32Array;
+  const coneNormSrc = coneTpl.getAttribute('normal').array as Float32Array;
+  const coneIdxSrc = coneTpl.index!.array;
+  const coneVertCount = conePosSrc.length / 3;
+  const coneIdxCount = coneIdxSrc.length;
+
   const rawCrown = new THREE.IcosahedronGeometry(1, 1);
   rawCrown.deleteAttribute('uv');
   rawCrown.deleteAttribute('normal');
@@ -753,48 +850,100 @@ function buildTrees(data: CampusData, proj: Projection): THREE.BufferGeometry {
     tplAngles[v] = Math.atan2(tplBasePos[v * 3 + 2], tplBasePos[v * 3]);
   }
   const tplIndices = smoothTpl.index!.array;
-  const lobeTriVerts = tplIndices.length; // 240 non-indexed vertices per lobe
+  const tplIdxCount = tplIndices.length;
 
+  let coniferCount = 0;
   let deciduousLobeCount = 0;
   for (let i = 0; i < data.trees.length; i++) {
-    if (data.trees[i][4] !== 1) deciduousLobeCount += 3;
+    if (data.trees[i][4] === 1) coniferCount++;
+    else deciduousLobeCount += 3;
   }
 
-  const lobePos = new Float32Array(deciduousLobeCount * lobeTriVerts * 3);
-  const lobeNorm = new Float32Array(deciduousLobeCount * lobeTriVerts * 3);
-  const lobeCol = new Float32Array(deciduousLobeCount * lobeTriVerts * 3);
-  const lobeSeeds = new Float32Array(deciduousLobeCount * lobeTriVerts);
-  const vertColors = new Float32Array(tplVertCount * 3);
-  let lobeVertOffset = 0;
+  const totalVerts =
+    data.trees.length * trunkVertCount +
+    coniferCount * 2 * coneVertCount +
+    deciduousLobeCount * tplVertCount;
+  const totalIndices =
+    data.trees.length * trunkIdxCount +
+    coniferCount * 2 * coneIdxCount +
+    deciduousLobeCount * tplIdxCount;
 
-  const localP = { x: 0, z: 0 };
-  const addPart = (geom: THREE.BufferGeometry, color: THREE.Color, seasonSeed: number) => {
-    const colored = withColor(geom, color);
-    parts.push(colored);
-    const count = colored.getAttribute('position').count;
-    for (let k = 0; k < count; k++) seeds.push(seasonSeed);
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const colors = new Float32Array(totalVerts * 3);
+  const seeds = new Float32Array(totalVerts);
+  const indices = totalVerts > 65535
+    ? new Uint32Array(totalIndices)
+    : new Uint16Array(totalIndices);
+
+  let vBase = 0;
+  let iOff = 0;
+  const tplPosArr = tplPosAttr.array as Float32Array;
+
+  const stampScaled = (
+    srcPos: Float32Array,
+    srcNorm: Float32Array,
+    srcIdx: THREE.TypedArray,
+    vCount: number,
+    iCount: number,
+    sx: number,
+    sy: number,
+    sz: number,
+    tx: number,
+    ty: number,
+    tz: number,
+    col: THREE.Color,
+  ) => {
+    const invX = 1 / sx;
+    const invY = 1 / sy;
+    const invZ = 1 / sz;
+    let dst = vBase * 3;
+    for (let v = 0; v < vCount; v++) {
+      const s = v * 3;
+      positions[dst] = srcPos[s] * sx + tx;
+      positions[dst + 1] = srcPos[s + 1] * sy + ty;
+      positions[dst + 2] = srcPos[s + 2] * sz + tz;
+      const nx = srcNorm[s] * invX;
+      const ny = srcNorm[s + 1] * invY;
+      const nz = srcNorm[s + 2] * invZ;
+      const invL = 1 / (Math.hypot(nx, ny, nz) || 1);
+      normals[dst] = nx * invL;
+      normals[dst + 1] = ny * invL;
+      normals[dst + 2] = nz * invL;
+      colors[dst] = col.r;
+      colors[dst + 1] = col.g;
+      colors[dst + 2] = col.b;
+      seeds[vBase + v] = -1;
+      dst += 3;
+    }
+    for (let k = 0; k < iCount; k++) {
+      indices[iOff++] = vBase + srcIdx[k];
+    }
+    vBase += vCount;
   };
 
+  const localP = { x: 0, z: 0 };
   for (let i = 0; i < data.trees.length; i++) {
     const [lng, lat, mappedHeight, mappedCrown, kind] = data.trees[i];
     const p = proj.toLocalInto(lng, lat, localP);
     const height = mappedHeight ?? 10;
     const radius = mappedCrown ?? 3.7;
     const seed = hash01(`tree:${i}:season`);
-    // Campus oaks have a low, broad crown. Tucking the visible trunk into the
-    // lower lobes avoids the lollipop silhouette at the map's home zoom.
     const trunkHeight = Math.max(2.4, height - radius * 1.55);
     const trunkRadius = THREE.MathUtils.clamp(height * 0.035, 0.25, 0.72);
-    const trunk = new THREE.CylinderGeometry(trunkRadius * 0.78, trunkRadius, trunkHeight, 8);
-    trunk.translate(p.x, trunkHeight / 2, p.z);
-    addPart(trunk, trunkColor, -1);
+    stampScaled(
+      trunkPosSrc, trunkNormSrc, trunkIdxSrc, trunkVertCount, trunkIdxCount,
+      trunkRadius, trunkHeight, trunkRadius, p.x, 0, p.z, trunkColor,
+    );
     if (kind === 1) {
-      const lower = new THREE.ConeGeometry(radius, height * 0.78, 10);
-      lower.translate(p.x, height * 0.51, p.z);
-      addPart(lower, coniferLowerColor, -1);
-      const upper = new THREE.ConeGeometry(radius * 0.7, height * 0.58, 10);
-      upper.translate(p.x, height * 0.7, p.z);
-      addPart(upper, coniferUpperColor, -1);
+      stampScaled(
+        conePosSrc, coneNormSrc, coneIdxSrc, coneVertCount, coneIdxCount,
+        radius, height * 0.78, radius, p.x, height * 0.51, p.z, coniferLowerColor,
+      );
+      stampScaled(
+        conePosSrc, coneNormSrc, coneIdxSrc, coneVertCount, coneIdxCount,
+        radius * 0.7, height * 0.58, radius * 0.7, p.x, height * 0.7, p.z, coniferUpperColor,
+      );
     } else {
       const foliageSeed = kind === 2 ? -1 : seed;
       const baseBot = kind === 2 ? evergreenBottom : deciduousBottom;
@@ -808,7 +957,6 @@ function buildTrees(data: CampusData, proj: Projection): THREE.BufferGeometry {
         { x: dx * 0.31, z: dz * 0.31, y: 1.06, sx: 0.69, sy: 0.66, sz: 0.67, tone: 0.97 },
         { x: -dx * 0.31, z: -dz * 0.31, y: 1.01, sx: 0.7, sy: 0.7, sz: 0.65, tone: 1.02 },
       ];
-      const tplPosArr = tplPosAttr.array as Float32Array;
       for (let l = 0; l < lobes.length; l++) {
         const lobe = lobes[l];
         const phaseOffset = phase + l * 1.8;
@@ -822,6 +970,7 @@ function buildTrees(data: CampusData, proj: Projection): THREE.BufferGeometry {
         const yNormBase = height - radius * 1.8;
         const yNormSpan = radius * 1.85;
 
+        let dst = vBase * 3;
         for (let v = 0; v < tplVertCount; v++) {
           const bIdx = v * 3;
           const x = tplBasePos[bIdx];
@@ -837,53 +986,40 @@ function buildTrees(data: CampusData, proj: Projection): THREE.BufferGeometry {
           tplPosArr[bIdx + 1] = wy;
           tplPosArr[bIdx + 2] = wz;
 
+          positions[dst] = wx;
+          positions[dst + 1] = wy;
+          positions[dst + 2] = wz;
           const t = THREE.MathUtils.clamp((wy - yNormBase) / yNormSpan, 0, 1);
           const fleck = 0.975 + 0.025 * Math.sin((wx - p.x) * 1.7 + phase)
             * Math.sin((wz - p.z) * 2.1 - phase * 0.6 + t * 4);
-          vertColors[bIdx] = (botR + (topR - botR) * t) * fleck;
-          vertColors[bIdx + 1] = (botG + (topG - botG) * t) * fleck;
-          vertColors[bIdx + 2] = (botB + (topB - botB) * t) * fleck;
+          colors[dst] = (botR + (topR - botR) * t) * fleck;
+          colors[dst + 1] = (botG + (topG - botG) * t) * fleck;
+          colors[dst + 2] = (botB + (topB - botB) * t) * fleck;
+          seeds[vBase + v] = foliageSeed;
+          dst += 3;
         }
         smoothTpl.computeVertexNormals();
         const tplNormArr = smoothTpl.getAttribute('normal').array as Float32Array;
-        for (let k = 0; k < lobeTriVerts; k++) {
-          const src = tplIndices[k] * 3;
-          const dst = lobeVertOffset * 3;
-          lobePos[dst] = tplPosArr[src];
-          lobePos[dst + 1] = tplPosArr[src + 1];
-          lobePos[dst + 2] = tplPosArr[src + 2];
-          lobeNorm[dst] = tplNormArr[src];
-          lobeNorm[dst + 1] = tplNormArr[src + 1];
-          lobeNorm[dst + 2] = tplNormArr[src + 2];
-          lobeCol[dst] = vertColors[src];
-          lobeCol[dst + 1] = vertColors[src + 1];
-          lobeCol[dst + 2] = vertColors[src + 2];
-          lobeSeeds[lobeVertOffset] = foliageSeed;
-          lobeVertOffset++;
+        normals.set(tplNormArr, vBase * 3);
+        for (let k = 0; k < tplIdxCount; k++) {
+          indices[iOff++] = vBase + tplIndices[k];
         }
+        vBase += tplVertCount;
       }
     }
   }
+
+  trunkTpl.dispose();
+  coneTpl.dispose();
   smoothTpl.dispose();
 
-  const trunkMerged = mergeAll(parts);
-  if (deciduousLobeCount === 0) {
-    trunkMerged.setAttribute('seasonSeed', new THREE.BufferAttribute(new Float32Array(seeds), 1));
-    return trunkMerged;
-  }
-  const lobeGeom = new THREE.BufferGeometry();
-  lobeGeom.setAttribute('position', new THREE.BufferAttribute(lobePos, 3));
-  lobeGeom.setAttribute('normal', new THREE.BufferAttribute(lobeNorm, 3));
-  lobeGeom.setAttribute('color', new THREE.BufferAttribute(lobeCol, 3));
-
-  const trunkVerts = trunkMerged.getAttribute('position')?.count ?? 0;
-  const totalSeeds = new Float32Array(trunkVerts + lobeSeeds.length);
-  totalSeeds.set(seeds, 0);
-  totalSeeds.set(lobeSeeds, trunkVerts);
-
-  const merged = trunkVerts > 0 ? mergeAll([trunkMerged, lobeGeom]) : lobeGeom;
-  merged.setAttribute('seasonSeed', new THREE.BufferAttribute(totalSeeds, 1));
-  return merged;
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geom.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geom.setAttribute('seasonSeed', new THREE.BufferAttribute(seeds, 1));
+  geom.setIndex(new THREE.BufferAttribute(indices, 1));
+  return geom;
 }
 
 // ---------------------------------------------------------------------------
@@ -953,7 +1089,7 @@ interface LampGeometries {
   flickerIndices: Set<number>;
 }
 
-function stampTemplatePosNorm(
+function stampTemplateIndexed(
   tpl: THREE.BufferGeometry,
   points: { x: number; z: number }[],
   skipIndices?: Set<number>,
@@ -963,12 +1099,20 @@ function stampTemplatePosNorm(
   const srcPos = tpl.getAttribute('position').array as Float32Array;
   const srcNorm = tpl.getAttribute('normal').array as Float32Array;
   const srcUv = tpl.getAttribute('uv')?.array as Float32Array | undefined;
+  const srcIdx = tpl.index!.array;
   const vCount = srcPos.length / 3;
-  const posArr = new Float32Array(count * vCount * 3);
-  const normArr = new Float32Array(count * vCount * 3);
-  const uvArr = srcUv ? new Float32Array(count * vCount * 2) : null;
+  const iCount = srcIdx.length;
+  const totalVerts = count * vCount;
+  const posArr = new Float32Array(totalVerts * 3);
+  const normArr = new Float32Array(totalVerts * 3);
+  const uvArr = srcUv ? new Float32Array(totalVerts * 2) : null;
+  const idxArr = totalVerts > 65535
+    ? new Uint32Array(count * iCount)
+    : new Uint16Array(count * iCount);
   let dst = 0;
   let uvDst = 0;
+  let vBase = 0;
+  let iDst = 0;
   for (let i = 0; i < points.length; i++) {
     if (skipIndices?.has(i)) continue;
     const { x, z } = points[i];
@@ -988,11 +1132,16 @@ function stampTemplatePosNorm(
         uvDst += 2;
       }
     }
+    for (let k = 0; k < iCount; k++) {
+      idxArr[iDst++] = vBase + srcIdx[k];
+    }
+    vBase += vCount;
   }
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
   geom.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
   if (uvArr) geom.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+  geom.setIndex(new THREE.BufferAttribute(idxArr, 1));
   return geom;
 }
 
@@ -1124,20 +1273,16 @@ function buildLamps(data: CampusData, proj: Projection): LampGeometries {
   }
   const flickerIdx = new Set(lateByIdx.keys());
 
-  const rawPole = new THREE.CylinderGeometry(0.09, 0.14, LAMP_POLE_HEIGHT, 5);
-  rawPole.translate(0, LAMP_POLE_HEIGHT / 2, 0);
-  const poleTpl = rawPole.index ? rawPole.toNonIndexed() : rawPole;
+  const poleTpl = new THREE.CylinderGeometry(0.09, 0.14, LAMP_POLE_HEIGHT, 5);
+  poleTpl.translate(0, LAMP_POLE_HEIGHT / 2, 0);
   poleTpl.deleteAttribute('uv');
-  if (rawPole !== poleTpl) rawPole.dispose();
 
-  const rawHead = new THREE.SphereGeometry(0.45, 6, 5);
-  rawHead.translate(0, LAMP_HEAD_Y, 0);
-  const headTpl = rawHead.index ? rawHead.toNonIndexed() : rawHead;
+  const headTpl = new THREE.SphereGeometry(0.45, 6, 5);
+  headTpl.translate(0, LAMP_HEAD_Y, 0);
   headTpl.deleteAttribute('uv');
-  if (rawHead !== headTpl) rawHead.dispose();
 
-  const poles = stampTemplatePosNorm(poleTpl, accepted);
-  const heads = stampTemplatePosNorm(headTpl, accepted, flickerIdx);
+  const poles = stampTemplateIndexed(poleTpl, accepted);
+  const heads = stampTemplateIndexed(headTpl, accepted, flickerIdx);
   poleTpl.dispose();
   headTpl.dispose();
 
@@ -1180,12 +1325,10 @@ function lampGlowDisc(p: LampPoint): THREE.BufferGeometry {
  * geometry; scene.ts applies a radial-gradient texture and drives opacity
  * from sun elevation (invisible by day, soft warm pools at night). */
 function buildLampGlow(points: LampPoint[], skip: Set<number>): THREE.BufferGeometry {
-  const rawDisc = new THREE.CircleGeometry(LAMP_POOL_RADIUS, 20);
-  rawDisc.rotateX(-Math.PI / 2);
-  rawDisc.translate(0, LAMP_POOL_Y, 0);
-  const discTpl = rawDisc.index ? rawDisc.toNonIndexed() : rawDisc;
-  if (rawDisc !== discTpl) rawDisc.dispose();
-  const out = stampTemplatePosNorm(discTpl, points, skip);
+  const discTpl = new THREE.CircleGeometry(LAMP_POOL_RADIUS, 20);
+  discTpl.rotateX(-Math.PI / 2);
+  discTpl.translate(0, LAMP_POOL_Y, 0);
+  const out = stampTemplateIndexed(discTpl, points, skip);
   discTpl.dispose();
   return out;
 }
@@ -1278,18 +1421,18 @@ function buildSnowPatches(data: CampusData, proj: Projection): THREE.BufferGeome
   patches.sort((a, b) => a.h - b.h);
   if (patches.length > SNOW_PATCH_CAP) patches.length = SNOW_PATCH_CAP;
 
-  // One buffer for the lot: a soft disc per drift = centre fan (opaque core)
-  // plus a rim skirt fading to alpha 0. RGBA vertex colours carry both the
-  // per-drift brightness and the feather.
-  const vertsPerPatch = SNOW_PATCH_SEGMENTS * 9;
+  // One indexed buffer for the lot: center + core ring + rim ring (29 unique
+  // verts vs 126 per patch — -77% vertices with identical feathered triangles).
+  const vertsPerPatch = 1 + SNOW_PATCH_SEGMENTS * 2;
+  const indicesPerPatch = SNOW_PATCH_SEGMENTS * 9;
   const totalVerts = patches.length * vertsPerPatch;
+  const totalIndices = patches.length * indicesPerPatch;
   const positions = new Float32Array(totalVerts * 3);
   const normals = new Float32Array(totalVerts * 3);
   const colors = new Float32Array(totalVerts * 4);
-  const coreX = new Float32Array(SNOW_PATCH_SEGMENTS);
-  const coreZ = new Float32Array(SNOW_PATCH_SEGMENTS);
-  const rimX = new Float32Array(SNOW_PATCH_SEGMENTS);
-  const rimZ = new Float32Array(SNOW_PATCH_SEGMENTS);
+  const indices = totalVerts > 65535
+    ? new Uint32Array(totalIndices)
+    : new Uint16Array(totalIndices);
   const cosAng = new Float32Array(SNOW_PATCH_SEGMENTS);
   const sinAng = new Float32Array(SNOW_PATCH_SEGMENTS);
   for (let i = 0; i < SNOW_PATCH_SEGMENTS; i++) {
@@ -1297,49 +1440,52 @@ function buildSnowPatches(data: CampusData, proj: Projection): THREE.BufferGeome
     cosAng[i] = Math.cos(ang);
     sinAng[i] = Math.sin(ang);
   }
-  let pOff = 0;
-  let cOff = 0;
-  const push = (x: number, z: number, a: number, b: number): void => {
-    positions[pOff] = x;
-    positions[pOff + 1] = SNOW_PATCH_Y;
-    positions[pOff + 2] = z;
-    normals[pOff] = 0;
-    normals[pOff + 1] = 1;
-    normals[pOff + 2] = 0;
-    pOff += 3;
-    colors[cOff] = b;
-    colors[cOff + 1] = b;
-    colors[cOff + 2] = b;
-    colors[cOff + 3] = a;
-    cOff += 4;
+  let vOff = 0;
+  let iOff = 0;
+  const writeVert = (idx: number, x: number, z: number, a: number, b: number): void => {
+    const p = idx * 3;
+    positions[p] = x;
+    positions[p + 1] = SNOW_PATCH_Y;
+    positions[p + 2] = z;
+    normals[p] = 0;
+    normals[p + 1] = 1;
+    normals[p + 2] = 0;
+    const c = idx * 4;
+    colors[c] = b;
+    colors[c + 1] = b;
+    colors[c + 2] = b;
+    colors[c + 3] = a;
   };
 
   for (const p of patches) {
     const pxKey = p.x.toFixed(1);
     const pzKey = p.z.toFixed(1);
+    const centerIdx = vOff;
+    const coreBase = centerIdx + 1;
+    const rimBase = coreBase + SNOW_PATCH_SEGMENTS;
+    writeVert(centerIdx, p.x, p.z, 1, p.bright);
     for (let i = 0; i < SNOW_PATCH_SEGMENTS; i++) {
       const wob =
         1 + (hash01(`${pxKey}:${pzKey}:${i}`) - 0.5) * SNOW_PATCH_WOBBLE;
       const rr = p.r * wob;
-      coreX[i] = p.x + cosAng[i] * rr * SNOW_CORE_FRACTION;
-      coreZ[i] = p.z + sinAng[i] * rr * SNOW_CORE_FRACTION;
-      rimX[i] = p.x + cosAng[i] * rr;
-      rimZ[i] = p.z + sinAng[i] * rr;
+      const ca = cosAng[i];
+      const sa = sinAng[i];
+      writeVert(coreBase + i, p.x + ca * rr * SNOW_CORE_FRACTION, p.z + sa * rr * SNOW_CORE_FRACTION, 1, p.bright);
+      writeVert(rimBase + i, p.x + ca * rr, p.z + sa * rr, 0, p.bright);
     }
     for (let i = 0; i < SNOW_PATCH_SEGMENTS; i++) {
       const j = (i + 1) % SNOW_PATCH_SEGMENTS;
-      // Opaque core fan (CCW in world x/z so the +y normal faces up).
-      push(p.x, p.z, 1, p.bright);
-      push(coreX[j], coreZ[j], 1, p.bright);
-      push(coreX[i], coreZ[i], 1, p.bright);
-      // Feathered skirt: core (alpha 1) -> rim (alpha 0).
-      push(coreX[i], coreZ[i], 1, p.bright);
-      push(coreX[j], coreZ[j], 1, p.bright);
-      push(rimX[j], rimZ[j], 0, p.bright);
-      push(coreX[i], coreZ[i], 1, p.bright);
-      push(rimX[j], rimZ[j], 0, p.bright);
-      push(rimX[i], rimZ[i], 0, p.bright);
+      indices[iOff++] = centerIdx;
+      indices[iOff++] = coreBase + j;
+      indices[iOff++] = coreBase + i;
+      indices[iOff++] = coreBase + i;
+      indices[iOff++] = coreBase + j;
+      indices[iOff++] = rimBase + j;
+      indices[iOff++] = coreBase + i;
+      indices[iOff++] = rimBase + j;
+      indices[iOff++] = rimBase + i;
     }
+    vOff += vertsPerPatch;
   }
 
   const geom = new THREE.BufferGeometry();
@@ -1348,6 +1494,7 @@ function buildSnowPatches(data: CampusData, proj: Projection): THREE.BufferGeome
   // itemSize 4: three multiplies the alpha channel into fragment alpha, which
   // is what makes the rim fade instead of just going grey.
   geom.setAttribute('color', new THREE.BufferAttribute(colors, 4));
+  geom.setIndex(new THREE.BufferAttribute(indices, 1));
   return geom;
 }
 
@@ -1542,20 +1689,24 @@ interface FacadeWindow {
 /** One layout feeds daylight glazing, night lights, and their dark reveals.
  * The shared positions prevent a second facade pattern from drifting out of
  * alignment as the user switches time of day. */
-export function windowPlacements(
+function collectWindowPlacements(
   data: CampusData,
   proj: Projection,
-  daylight: boolean,
+  dayWins: FacadeWindow[] | null,
+  nightWins: FacadeWindow[] | null,
   shapeCache?: Map<CampusBuilding, THREE.Vector2[]>,
-): FacadeWindow[] {
-  const wins: FacadeWindow[] = [];
+): void {
+  const collectDay = dayWins !== null;
+  const collectNight = nightWins !== null;
   for (const b of data.buildings) {
-    if (daylight && !b.name) continue;
+    if (!collectNight && !b.name) continue;
     const name = (b.name ?? '').toLowerCase();
     if (/stadium|arena|fieldhouse|field house|recreation|xfinity|parking garage|garage|utility|scub|hvac/.test(name)) continue;
     if (!b.footprint || b.footprint.length < 3) continue;
     const pts = getBuildingPts(b, proj, shapeCache);
     if (pts.length < 3) continue;
+    const landmark = LANDMARK_MODULES[b.id];
+    if (landmark?.build && !landmark.spec.genericWindows) continue;
     const modern = /iribe|physical sciences|edward st|idea factory|thurgood marshall|hotel|clarice smith|jeong h\. kim|engineering|science|technology/.test(name);
     const historic = TRIMMED_HISTORIC_BUILDINGS.has(b.id) || b.id === 'way/23408799' || b.id === 'way/23580263' || b.id === 'way/23544752';
     const width = modern ? 1.42 : historic ? 1.04 : WIN_W;
@@ -1564,11 +1715,6 @@ export function windowPlacements(
     const trimHalfWidth = (width + 0.46) / 2;
     const windowH = modern ? 1.6 : historic ? 1.48 : WIN_H;
     const style: FacadeWindow['style'] = modern ? 'metal' : historic ? 'stone' : 'brick';
-    // Windows live on the main mass only: a hipped landmark's walls stop at
-    // 80% height (the ridge above carries none); every other part tops out at
-    // or above the base walls, so the base height is the right cap.
-    const landmark = LANDMARK_MODULES[b.id];
-    if (landmark?.build && !landmark.spec.genericWindows) continue;
     const baseH = buildingBaseHeight(b);
     const wallH = landmark?.spec.roof === 'hipped' ? baseH * 0.8 : baseH;
     if (wallH < WIN_FIRST_Y + windowH + WIN_TOP_MARGIN) continue;
@@ -1577,8 +1723,9 @@ export function windowPlacements(
       : b.id === 'way/23543957' || b.id === 'way/23543927' ? 9 : null;
     const firstRowY = cambridgeFloors ? 1.45 : WIN_FIRST_Y;
     const rowSpacing = cambridgeFloors ? (wallH - 2.7) / cambridgeFloors : WIN_ROW_SPACING;
-    const litFrac = 0.25 + 0.2 * hash01(`${b.id}:litfrac`); // 25–45% lit
+    const litFrac = collectNight ? 0.25 + 0.2 * hash01(`${b.id}:litfrac`) : 0; // 25–45% lit
     const phase = WIN_COL_SPACING * hash01(`${b.id}:winphase`);
+    const includeDay = collectDay && Boolean(b.name);
     let wi = 0; // window ordinal — hashed lit-or-not, so the subset is stable
     for (let i = 0; i < pts.length; i++) {
       const a = pts[i];
@@ -1595,57 +1742,99 @@ export function windowPlacements(
       for (let d = WIN_EDGE_MARGIN + trimHalfWidth + phase;
         d + trimHalfWidth <= len - WIN_EDGE_MARGIN; d += WIN_COL_SPACING) {
         for (let y0 = firstRowY; y0 + windowH <= wallH - WIN_TOP_MARGIN; y0 += rowSpacing) {
-          const lit = daylight || hash01(`${b.id}:win:${wi}`) < litFrac;
-          if (!lit) {
+          const lit = collectNight && hash01(`${b.id}:win:${wi}`) < litFrac;
+          if (!includeDay && !lit) {
             wi++;
             continue;
           }
           const h = hash01(`${b.id}:winord:${wi}`);
           wi++;
-          const offset = daylight ? WIN_OFFSET : WIN_OFFSET + 0.025;
-          const mx = a.x + ux * d + ox * offset;
-          const my = a.y + uy * d + oy * offset;
-          wins.push({
-            cx: mx,
-            cz: -my, // shape y = north -> world z = -north
-            y0,
-            tx: ux, // world tangent = (ux, -uy)/len
-            tz: -uy,
-            width,
-            height: windowH,
-            style,
-            h,
-          });
+          const baseX = a.x + ux * d;
+          const baseY = a.y + uy * d;
+          if (includeDay) {
+            dayWins!.push({
+              cx: baseX + ox * WIN_OFFSET,
+              cz: -(baseY + oy * WIN_OFFSET),
+              y0,
+              tx: ux,
+              tz: -uy,
+              width,
+              height: windowH,
+              style,
+              h,
+            });
+          }
+          if (lit) {
+            const nightOff = WIN_OFFSET + 0.025;
+            nightWins!.push({
+              cx: baseX + ox * nightOff,
+              cz: -(baseY + oy * nightOff),
+              y0,
+              tx: ux,
+              tz: -uy,
+              width,
+              height: windowH,
+              style,
+              h,
+            });
+          }
         }
       }
     }
   }
-  // Over budget -> deterministic campus-wide spread (same trick as lamps).
-  wins.sort((p, q) => p.h - q.h);
-  if (wins.length > (daylight ? 30000 : WIN_CAP)) wins.length = daylight ? 30000 : WIN_CAP;
+  if (dayWins) {
+    dayWins.sort((p, q) => p.h - q.h);
+    if (dayWins.length > 30000) dayWins.length = 30000;
+  }
+  if (nightWins) {
+    nightWins.sort((p, q) => p.h - q.h);
+    if (nightWins.length > WIN_CAP) nightWins.length = WIN_CAP;
+  }
+}
+
+export function windowPlacements(
+  data: CampusData,
+  proj: Projection,
+  daylight: boolean,
+  shapeCache?: Map<CampusBuilding, THREE.Vector2[]>,
+): FacadeWindow[] {
+  const wins: FacadeWindow[] = [];
+  collectWindowPlacements(data, proj, daylight ? wins : null, daylight ? null : wins, shapeCache);
   return wins;
 }
 
 function buildWindowsFromPlacements(wins: FacadeWindow[]): THREE.BufferGeometry {
-  const positions = new Float32Array(wins.length * 18);
-  let o = 0;
-  for (const w of wins) {
+  const totalVerts = wins.length * 4;
+  const positions = new Float32Array(totalVerts * 3);
+  const indices = totalVerts > 65535
+    ? new Uint32Array(wins.length * 6)
+    : new Uint16Array(wins.length * 6);
+  let p = 0;
+  let k = 0;
+  for (let i = 0; i < wins.length; i++) {
+    const w = wins[i];
     const hw = w.width / 2;
     const ax = w.cx - w.tx * hw;
     const az = w.cz - w.tz * hw;
     const bx = w.cx + w.tx * hw;
     const bz = w.cz + w.tz * hw;
     const y1 = w.y0 + w.height;
+    const base = i * 4;
+    positions[p++] = ax; positions[p++] = w.y0; positions[p++] = az;
+    positions[p++] = bx; positions[p++] = w.y0; positions[p++] = bz;
+    positions[p++] = bx; positions[p++] = y1; positions[p++] = bz;
+    positions[p++] = ax; positions[p++] = y1; positions[p++] = az;
     // (A,B,C) + (A,C,D): winding gives the outward normal (tangent x up).
-    positions[o++] = ax; positions[o++] = w.y0; positions[o++] = az;
-    positions[o++] = bx; positions[o++] = w.y0; positions[o++] = bz;
-    positions[o++] = bx; positions[o++] = y1; positions[o++] = bz;
-    positions[o++] = ax; positions[o++] = w.y0; positions[o++] = az;
-    positions[o++] = bx; positions[o++] = y1; positions[o++] = bz;
-    positions[o++] = ax; positions[o++] = y1; positions[o++] = az;
+    indices[k++] = base;
+    indices[k++] = base + 1;
+    indices[k++] = base + 2;
+    indices[k++] = base;
+    indices[k++] = base + 2;
+    indices[k++] = base + 3;
   }
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geom.setIndex(new THREE.BufferAttribute(indices, 1));
   return geom;
 }
 
@@ -1765,7 +1954,9 @@ export function buildSceneGeometries(data: CampusData, proj: Projection): Campus
   const ground = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE);
   ground.rotateX(-Math.PI / 2);
   const shapeCache = new Map<CampusBuilding, THREE.Vector2[]>();
-  const dayWins = windowPlacements(data, proj, true, shapeCache);
+  const dayWins: FacadeWindow[] = [];
+  const nightWins: FacadeWindow[] = [];
+  collectWindowPlacements(data, proj, dayWins, nightWins, shapeCache);
   const lamps = buildLamps(data, proj);
   const buildingMaxHeights: Record<string, number> = {};
   for (const b of data.buildings) {
@@ -1786,7 +1977,7 @@ export function buildSceneGeometries(data: CampusData, proj: Projection): Campus
     lampFlickerGlow: lamps.flickerGlow,
     lampFlickerLate: lamps.flickerLate,
     snowPatches: buildSnowPatches(data, proj),
-    windows: buildWindowsFromPlacements(windowPlacements(data, proj, false, shapeCache)),
+    windows: buildWindowsFromPlacements(nightWins),
     dayWindows: buildWindowsFromPlacements(dayWins),
     shrubs: buildShrubs(data, proj, lamps.points, shapeCache),
     parkedCars: buildParkedCars(data, proj),

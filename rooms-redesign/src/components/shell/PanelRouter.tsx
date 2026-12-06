@@ -11,7 +11,7 @@
 // decides which one is mounted.
 
 import { lazy, Suspense } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, m } from 'framer-motion';
 import { APPLE_SPRING } from '@/lib/motion';
 import { useCampusStore } from '@/lib/store';
 import { BrowsePanel } from '../browse/BrowsePanel';
@@ -80,7 +80,7 @@ export function PanelRouter() {
 
   return (
     <AnimatePresence mode="popLayout" initial={false}>
-      <motion.div
+      <m.div
         key={viewKey}
         initial={{ opacity: 0, x: 14 }}
         animate={{ opacity: 1, x: 0 }}
@@ -89,7 +89,7 @@ export function PanelRouter() {
         className="flex min-h-0 flex-1 flex-col"
       >
         {isLazy ? <Suspense fallback={<PanelFallback />}>{content}</Suspense> : content}
-      </motion.div>
+      </m.div>
     </AnimatePresence>
   );
 }

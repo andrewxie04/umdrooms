@@ -3,7 +3,7 @@
 // Writes the raw query to the store so BuildingList can react to it too.
 
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, m } from 'framer-motion';
 import { Building2, CarFront, Clock3, DoorOpen, House, Search, UtensilsCrossed, X } from 'lucide-react';
 import { APPLE_SPRING_QUICK } from '@/lib/motion';
 import { useCampusStore } from '@/lib/store';
@@ -445,7 +445,7 @@ export const SearchBar = memo(function SearchBar() {
 
       <AnimatePresence>
         {showDropdown && (
-          <motion.div
+          <m.div
             initial={{ opacity: 0, y: -6, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, scale: 0.98 }}
@@ -802,7 +802,7 @@ export const SearchBar = memo(function SearchBar() {
                 </span>
               </div>
             )}
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </div>

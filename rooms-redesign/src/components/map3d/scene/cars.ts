@@ -335,36 +335,40 @@ export function buildParkedCars(data: CampusData, proj: Projection): THREE.Buffe
 
   if (placed.length === 0) return new THREE.BufferGeometry();
 
-  // Stamp every car from a single unit template into preallocated arrays
-  // instead of building and merging thousands of BoxGeometries.
-  const rawBody = new THREE.BoxGeometry(CAR_WIDTH, BODY_HEIGHT, CAR_LENGTH);
-  rawBody.translate(0, BODY_HEIGHT / 2, 0);
-  const bodyTpl = rawBody.index ? rawBody.toNonIndexed() : rawBody;
-  if (rawBody !== bodyTpl) rawBody.dispose();
-
-  const rawCabin = new THREE.BoxGeometry(CABIN_WIDTH, CABIN_HEIGHT, CABIN_LENGTH);
-  rawCabin.translate(0, BODY_HEIGHT + CABIN_HEIGHT / 2, -0.25);
-  const cabinTpl = rawCabin.index ? rawCabin.toNonIndexed() : rawCabin;
-  if (rawCabin !== cabinTpl) rawCabin.dispose();
+  // Stamp every car from indexed BoxGeometry templates into preallocated arrays
+  // instead of building and merging thousands of unindexed boxes (-33% verts).
+  const bodyTpl = new THREE.BoxGeometry(CAR_WIDTH, BODY_HEIGHT, CAR_LENGTH);
+  bodyTpl.translate(0, BODY_HEIGHT / 2, 0);
+  const cabinTpl = new THREE.BoxGeometry(CABIN_WIDTH, CABIN_HEIGHT, CABIN_LENGTH);
+  cabinTpl.translate(0, BODY_HEIGHT + CABIN_HEIGHT / 2, -0.25);
 
   const bodyPos = bodyTpl.getAttribute('position').array as Float32Array;
   const bodyNorm = bodyTpl.getAttribute('normal').array as Float32Array;
+  const bodyIdx = bodyTpl.index!.array;
   const cabinPos = cabinTpl.getAttribute('position').array as Float32Array;
   const cabinNorm = cabinTpl.getAttribute('normal').array as Float32Array;
+  const cabinIdx = cabinTpl.index!.array;
   const bodyVerts = bodyPos.length / 3;
   const cabinVerts = cabinPos.length / 3;
   const totalVerts = placed.length * (bodyVerts + cabinVerts);
+  const totalIndices = placed.length * (bodyIdx.length + cabinIdx.length);
 
   const positions = new Float32Array(totalVerts * 3);
   const normals = new Float32Array(totalVerts * 3);
   const colors = new Float32Array(totalVerts * 3);
+  const indices = totalVerts > 65535
+    ? new Uint32Array(totalIndices)
+    : new Uint16Array(totalIndices);
   const bodyColor = new THREE.Color();
   const glassColor = new THREE.Color();
 
   let offset = 0;
+  let vertBase = 0;
+  let idxOffset = 0;
   const stampPart = (
     srcPos: Float32Array,
     srcNorm: Float32Array,
+    srcIdx: THREE.TypedArray,
     vertCount: number,
     cosY: number,
     sinY: number,
@@ -391,6 +395,10 @@ export function buildParkedCars(data: CampusData, proj: Projection): THREE.Buffe
       colors[offset + 2] = col.b;
       offset += 3;
     }
+    for (let k = 0; k < srcIdx.length; k++) {
+      indices[idxOffset++] = vertBase + srcIdx[k];
+    }
+    vertBase += vertCount;
   };
 
   for (let i = 0; i < placed.length; i++) {
@@ -399,8 +407,8 @@ export function buildParkedCars(data: CampusData, proj: Projection): THREE.Buffe
     glassColor.copy(bodyColor).lerp(GLASS_TINT, GLASS_MIX);
     const cosY = Math.cos(c.yaw);
     const sinY = Math.sin(c.yaw);
-    stampPart(bodyPos, bodyNorm, bodyVerts, cosY, sinY, c.x, c.z, bodyColor);
-    stampPart(cabinPos, cabinNorm, cabinVerts, cosY, sinY, c.x, c.z, glassColor);
+    stampPart(bodyPos, bodyNorm, bodyIdx, bodyVerts, cosY, sinY, c.x, c.z, bodyColor);
+    stampPart(cabinPos, cabinNorm, cabinIdx, cabinVerts, cosY, sinY, c.x, c.z, glassColor);
   }
 
   bodyTpl.dispose();
@@ -410,6 +418,7 @@ export function buildParkedCars(data: CampusData, proj: Projection): THREE.Buffe
   geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geom.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geom.setIndex(new THREE.BufferAttribute(indices, 1));
   return geom;
 }
 

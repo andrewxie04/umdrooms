@@ -3,7 +3,7 @@
 // picker (with per-day fetch progress).
 
 import { lazy, memo, Suspense, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, m } from 'framer-motion';
 import { Loader2, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -98,9 +98,21 @@ export const ModeTabs = memo(function ModeTabs({ scrolled = false }: { scrolled?
             if (value) setViewMode(value as ViewMode);
           }}
           aria-label="Availability view mode"
-          spacing={1}
+          spacing={0}
           className={cn('apple-recessed relative min-w-0 flex-1 rounded-full', compactPointerControls ? 'p-[2px]' : 'p-[3px]')}
         >
+          <m.span
+            aria-hidden
+            initial={false}
+            animate={{ x: `${Math.max(0, MODE_OPTIONS.findIndex((option) => option.value === viewMode)) * 100}%` }}
+            transition={APPLE_SPRING_QUICK}
+            className={cn(
+              'apple-segmented-thumb pointer-events-none absolute z-0 rounded-full',
+              compactPointerControls
+                ? 'inset-y-[2px] left-[2px] w-[calc((100%-4px)/3)]'
+                : 'inset-y-[3px] left-[3px] w-[calc((100%-6px)/3)]',
+            )}
+          />
           {MODE_OPTIONS.map((option) => {
             const active = viewMode === option.value;
             return (
@@ -115,14 +127,6 @@ export const ModeTabs = memo(function ModeTabs({ scrolled = false }: { scrolled?
                   active ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground hover:text-foreground'
                 )}
               >
-                {active && (
-                  <motion.span
-                    layoutId="apple-mode-segment-pill"
-                    transition={APPLE_SPRING_QUICK}
-                    aria-hidden
-                    className="apple-segmented-thumb absolute inset-0 -z-10 rounded-full"
-                  />
-                )}
                 {option.label}
               </ToggleGroupItem>
             );
@@ -155,7 +159,7 @@ export const ModeTabs = memo(function ModeTabs({ scrolled = false }: { scrolled?
 
       <AnimatePresence initial={false}>
         {viewMode === 'now' && !filtersOpen && hasActiveFilters && (
-          <motion.div
+          <m.div
             key="active-filter-chips"
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
@@ -164,11 +168,10 @@ export const ModeTabs = memo(function ModeTabs({ scrolled = false }: { scrolled?
             className="-mx-0.5 overflow-hidden px-0.5 py-0.5"
           >
             <div className="flex flex-wrap items-center gap-1.5">
-              <AnimatePresence initial={false} mode="popLayout">
+              <AnimatePresence initial={false}>
                 {minDurationMin > 0 && (
-                  <motion.button
+                  <m.button
                     key="chip-duration"
-                    layout
                     initial={{ opacity: 0, scale: 0.88 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.85 }}
@@ -183,12 +186,11 @@ export const ModeTabs = memo(function ModeTabs({ scrolled = false }: { scrolled?
                   >
                     {minDurationMin / 60}h+ free
                     <X className="size-3 opacity-80" strokeWidth={2.0} aria-hidden />
-                  </motion.button>
+                  </m.button>
                 )}
                 {minCapacity > 0 && (
-                  <motion.button
+                  <m.button
                     key="chip-capacity"
-                    layout
                     initial={{ opacity: 0, scale: 0.88 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.85 }}
@@ -203,17 +205,17 @@ export const ModeTabs = memo(function ModeTabs({ scrolled = false }: { scrolled?
                   >
                     {minCapacity}+ seats
                     <X className="size-3 opacity-80" strokeWidth={2.0} aria-hidden />
-                  </motion.button>
+                  </m.button>
                 )}
               </AnimatePresence>
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
       <AnimatePresence initial={false}>
         {viewMode === 'schedule' && (
-          <motion.div
+          <m.div
             key="schedule-picker"
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
@@ -224,7 +226,7 @@ export const ModeTabs = memo(function ModeTabs({ scrolled = false }: { scrolled?
             <Suspense fallback={<p className="text-xs text-muted-foreground">Loading planner…</p>}>
               <div className="space-y-2 pt-0.5"><SchedulePicker /></div>
             </Suspense>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
@@ -270,7 +272,7 @@ export const ModeTabs = memo(function ModeTabs({ scrolled = false }: { scrolled?
 
       <AnimatePresence initial={false}>
         {viewMode === 'now' && filtersOpen && (
-          <motion.div
+          <m.div
             id="availability-filters"
             key="availability-filters"
             initial={{ opacity: 0, height: 0 }}
@@ -325,7 +327,7 @@ export const ModeTabs = memo(function ModeTabs({ scrolled = false }: { scrolled?
                 );
               })}
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </div>
