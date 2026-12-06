@@ -91,7 +91,7 @@ function hash01(id: string): number {
   return (h >>> 0) / 4294967296;
 }
 
-function pickCarColor(key: string): THREE.Color {
+function pickCarColor(key: string, out: THREE.Color): THREE.Color {
   const r = hash01(`${key}:col`);
   let acc = 0;
   let hex = CAR_COLORS[0].hex;
@@ -102,10 +102,10 @@ function pickCarColor(key: string): THREE.Color {
       break;
     }
   }
-  const color = new THREE.Color(hex);
+  out.setHex(hex);
   // Tiny per-car lightness variance so same-color neighbors still differ.
-  color.offsetHSL(0, 0, (hash01(`${key}:lit`) - 0.5) * 0.03);
-  return color;
+  out.offsetHSL(0, 0, (hash01(`${key}:lit`) - 0.5) * 0.03);
+  return out;
 }
 
 /** Ray-cast point-in-polygon on [lng, lat] rings (coarse checks only). */
@@ -134,12 +134,14 @@ function pointInPolygon(x: number, z: number, pts: THREE.Vector2[]): boolean {
   return inside;
 }
 
+const scratchCarLocal = { x: 0, z: 0 };
+
 /** [lng, lat] ring -> world-space Vector2s (x = east, y = world z = south),
  * closure point removed. Winding is irrelevant for containment tests. */
 function ringToWorldPoints(ring: [number, number][], proj: Projection): THREE.Vector2[] {
   const pts: THREE.Vector2[] = [];
   for (const [lng, lat] of ring) {
-    const p = proj.toLocal(lng, lat);
+    const p = proj.toLocalInto(lng, lat, scratchCarLocal);
     const last = pts[pts.length - 1];
     if (last && Math.abs(last.x - p.x) < 0.05 && Math.abs(last.y - p.z) < 0.05) continue;
     pts.push(new THREE.Vector2(p.x, p.z));
@@ -195,11 +197,29 @@ function makeCarGeometry(bodyColor: THREE.Color): THREE.BufferGeometry {
 }
 
 export function buildParkedCars(data: CampusData, proj: Projection): THREE.BufferGeometry {
-  const buildingRings = data.buildings
-    .filter((b) => b.footprint && b.footprint.length >= 3)
-    .map((b) => b.footprint);
+  const buildingBboxes: {
+    ring: [number, number][];
+    minLng: number;
+    maxLng: number;
+    minLat: number;
+    maxLat: number;
+  }[] = [];
+  for (const b of data.buildings) {
+    if (!b.footprint || b.footprint.length < 3) continue;
+    let minLng = Infinity;
+    let maxLng = -Infinity;
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+    for (const [lng, lat] of b.footprint) {
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+    }
+    buildingBboxes.push({ ring: b.footprint, minLng, maxLng, minLat, maxLat });
+  }
 
-  const parts: THREE.BufferGeometry[] = [];
+  const placed: { x: number; z: number; yaw: number; key: string }[] = [];
 
   data.areas.forEach((area, ai) => {
     if (area.kind !== 'parking') return;
@@ -234,8 +254,9 @@ export function buildParkedCars(data: CampusData, proj: Projection): THREE.Buffe
     }
     cLng /= area.polygon.length;
     cLat /= area.polygon.length;
-    for (const ring of buildingRings) {
-      if (pointInLngLatRing(cLng, cLat, ring)) return;
+    for (const bb of buildingBboxes) {
+      if (cLng < bb.minLng || cLng > bb.maxLng || cLat < bb.minLat || cLat > bb.maxLat) continue;
+      if (pointInLngLatRing(cLng, cLat, bb.ring)) return;
     }
 
     const target = Math.min(LOT_CAR_CAP, Math.max(1, Math.round(m2 / SQUARE_METERS_PER_CAR)));
@@ -303,15 +324,93 @@ export function buildParkedCars(data: CampusData, proj: Projection): THREE.Buffe
     if (candidates.length > target) candidates.length = target;
 
     for (const c of candidates) {
-      const geom = makeCarGeometry(pickCarColor(c.key));
-      geom.rotateY(c.heading + (hash01(`${c.key}:rot`) - 0.5) * 0.06); // tiny angle jitter
-      geom.translate(c.x, PARKED_CAR_BASE_Y, c.z);
-      parts.push(geom);
+      placed.push({
+        x: c.x,
+        z: c.z,
+        yaw: c.heading + (hash01(`${c.key}:rot`) - 0.5) * 0.06,
+        key: c.key,
+      });
     }
   });
 
-  if (parts.length === 0) return new THREE.BufferGeometry();
-  return mergeGeometries(parts, false) ?? new THREE.BufferGeometry();
+  if (placed.length === 0) return new THREE.BufferGeometry();
+
+  // Stamp every car from a single unit template into preallocated arrays
+  // instead of building and merging thousands of BoxGeometries.
+  const rawBody = new THREE.BoxGeometry(CAR_WIDTH, BODY_HEIGHT, CAR_LENGTH);
+  rawBody.translate(0, BODY_HEIGHT / 2, 0);
+  const bodyTpl = rawBody.index ? rawBody.toNonIndexed() : rawBody;
+  if (rawBody !== bodyTpl) rawBody.dispose();
+
+  const rawCabin = new THREE.BoxGeometry(CABIN_WIDTH, CABIN_HEIGHT, CABIN_LENGTH);
+  rawCabin.translate(0, BODY_HEIGHT + CABIN_HEIGHT / 2, -0.25);
+  const cabinTpl = rawCabin.index ? rawCabin.toNonIndexed() : rawCabin;
+  if (rawCabin !== cabinTpl) rawCabin.dispose();
+
+  const bodyPos = bodyTpl.getAttribute('position').array as Float32Array;
+  const bodyNorm = bodyTpl.getAttribute('normal').array as Float32Array;
+  const cabinPos = cabinTpl.getAttribute('position').array as Float32Array;
+  const cabinNorm = cabinTpl.getAttribute('normal').array as Float32Array;
+  const bodyVerts = bodyPos.length / 3;
+  const cabinVerts = cabinPos.length / 3;
+  const totalVerts = placed.length * (bodyVerts + cabinVerts);
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const colors = new Float32Array(totalVerts * 3);
+  const bodyColor = new THREE.Color();
+  const glassColor = new THREE.Color();
+
+  let offset = 0;
+  const stampPart = (
+    srcPos: Float32Array,
+    srcNorm: Float32Array,
+    vertCount: number,
+    cosY: number,
+    sinY: number,
+    tx: number,
+    tz: number,
+    col: THREE.Color,
+  ) => {
+    for (let v = 0; v < vertCount; v++) {
+      const s = v * 3;
+      const sx = srcPos[s];
+      const sy = srcPos[s + 1];
+      const sz = srcPos[s + 2];
+      const nx = srcNorm[s];
+      const ny = srcNorm[s + 1];
+      const nz = srcNorm[s + 2];
+      positions[offset] = sx * cosY + sz * sinY + tx;
+      positions[offset + 1] = sy + PARKED_CAR_BASE_Y;
+      positions[offset + 2] = -sx * sinY + sz * cosY + tz;
+      normals[offset] = nx * cosY + nz * sinY;
+      normals[offset + 1] = ny;
+      normals[offset + 2] = -nx * sinY + nz * cosY;
+      colors[offset] = col.r;
+      colors[offset + 1] = col.g;
+      colors[offset + 2] = col.b;
+      offset += 3;
+    }
+  };
+
+  for (let i = 0; i < placed.length; i++) {
+    const c = placed[i];
+    pickCarColor(c.key, bodyColor);
+    glassColor.copy(bodyColor).lerp(GLASS_TINT, GLASS_MIX);
+    const cosY = Math.cos(c.yaw);
+    const sinY = Math.sin(c.yaw);
+    stampPart(bodyPos, bodyNorm, bodyVerts, cosY, sinY, c.x, c.z, bodyColor);
+    stampPart(cabinPos, cabinNorm, cabinVerts, cosY, sinY, c.x, c.z, glassColor);
+  }
+
+  bodyTpl.dispose();
+  cabinTpl.dispose();
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geom.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geom;
 }
 
 /**

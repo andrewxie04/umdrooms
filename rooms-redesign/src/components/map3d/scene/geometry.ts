@@ -389,6 +389,20 @@ export function buildingMaxHeight(b: CampusBuilding): number {
   }
 }
 
+function getBuildingPts(
+  b: CampusBuilding,
+  proj: Projection,
+  shapeCache?: Map<CampusBuilding, THREE.Vector2[]>,
+): THREE.Vector2[] {
+  if (shapeCache) {
+    const cached = shapeCache.get(b);
+    if (cached) return cached;
+  }
+  const pts = ringToShapePoints(b.footprint, proj);
+  if (shapeCache) shapeCache.set(b, pts);
+  return pts;
+}
+
 /** Courtyard rings (OSM multipolygon `inner` members) in shape space, CCW to
  * match the outer ring — extrudeWithHoles reverses them internally. Degenerate
  * rings are dropped so one bad hole can't sink the whole building. */
@@ -403,11 +417,16 @@ function holeShapePoints(b: CampusBuilding, proj: Projection): THREE.Vector2[][]
   return out;
 }
 
-function buildBuildings(data: CampusData, proj: Projection): THREE.BufferGeometry {
+function buildBuildings(
+  data: CampusData,
+  proj: Projection,
+  dayWins?: FacadeWindow[],
+  shapeCache?: Map<CampusBuilding, THREE.Vector2[]>,
+): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   for (const b of data.buildings) {
     if (!b.footprint || b.footprint.length < 3) continue;
-    const pts = ringToShapePoints(b.footprint, proj);
+    const pts = getBuildingPts(b, proj, shapeCache);
     if (pts.length < 3) continue;
     const holes = holeShapePoints(b, proj);
     const landmark = LANDMARK_MODULES[b.id];
@@ -438,7 +457,7 @@ function buildBuildings(data: CampusData, proj: Projection): THREE.BufferGeometr
       }
     }
   }
-  parts.push(buildWindowReveals(data, proj));
+  parts.push(buildWindowReveals(dayWins ?? windowPlacements(data, proj, true, shapeCache)));
   return mergeAll(parts);
 }
 
@@ -492,6 +511,26 @@ interface RibbonSpec {
   color: THREE.Color;
 }
 
+const ribbonScratchLocal = { x: 0, z: 0 };
+let ribbonCap = 0;
+let ribbonLeftX = new Float32Array(0);
+let ribbonLeftZ = new Float32Array(0);
+let ribbonRightX = new Float32Array(0);
+let ribbonRightZ = new Float32Array(0);
+let ribbonSegNX = new Float32Array(0);
+let ribbonSegNZ = new Float32Array(0);
+
+function ensureRibbonScratch(n: number): void {
+  if (n <= ribbonCap) return;
+  ribbonCap = Math.max(n, 64);
+  ribbonLeftX = new Float32Array(ribbonCap);
+  ribbonLeftZ = new Float32Array(ribbonCap);
+  ribbonRightX = new Float32Array(ribbonCap);
+  ribbonRightZ = new Float32Array(ribbonCap);
+  ribbonSegNX = new Float32Array(ribbonCap);
+  ribbonSegNZ = new Float32Array(ribbonCap);
+}
+
 function addRibbon(
   spec: RibbonSpec,
   proj: Projection,
@@ -500,31 +539,33 @@ function addRibbon(
   colors: number[],
 ): void {
   if (!spec.line || spec.line.length < 2) return;
-  const pts: { x: number; z: number }[] = [];
-  for (const [lng, lat] of spec.line) {
-    const p = proj.toLocal(lng, lat);
-    const last = pts[pts.length - 1];
-    if (last && Math.hypot(last.x - p.x, last.z - p.z) < 0.2) continue;
-    pts.push(p);
+  const ptsX: number[] = [];
+  const ptsZ: number[] = [];
+  for (let i = 0; i < spec.line.length; i++) {
+    const [lng, lat] = spec.line[i];
+    const p = proj.toLocalInto(lng, lat, ribbonScratchLocal);
+    const len = ptsX.length;
+    if (len > 0 && Math.hypot(ptsX[len - 1] - p.x, ptsZ[len - 1] - p.z) < 0.2) continue;
+    ptsX.push(p.x);
+    ptsZ.push(p.z);
   }
-  const n = pts.length;
+  const n = ptsX.length;
   if (n < 2) return;
 
   const halfW = Math.max(spec.width, spec.minWidth) / 2;
   const y = spec.y;
   const color = spec.color;
 
-  // Per-vertex miter normal: average of adjacent segment normals, rescaled
-  // by 1/cos(half-angle), clamped to avoid spikes on hairpins.
-  const leftX = new Float32Array(n);
-  const leftZ = new Float32Array(n);
-  const rightX = new Float32Array(n);
-  const rightZ = new Float32Array(n);
-  const segNX = new Float32Array(n - 1);
-  const segNZ = new Float32Array(n - 1);
+  ensureRibbonScratch(n);
+  const leftX = ribbonLeftX;
+  const leftZ = ribbonLeftZ;
+  const rightX = ribbonRightX;
+  const rightZ = ribbonRightZ;
+  const segNX = ribbonSegNX;
+  const segNZ = ribbonSegNZ;
   for (let i = 0; i < n - 1; i++) {
-    const dx = pts[i + 1].x - pts[i].x;
-    const dz = pts[i + 1].z - pts[i].z;
+    const dx = ptsX[i + 1] - ptsX[i];
+    const dz = ptsZ[i + 1] - ptsZ[i];
     const len = Math.hypot(dx, dz) || 1;
     segNX[i] = -dz / len; // left normal of the segment
     segNZ[i] = dx / len;
@@ -557,10 +598,10 @@ function addRibbon(
       scale = Math.min(2.5, 1 / Math.max(dot, 0.4));
     }
     const w = halfW * scale;
-    leftX[j] = pts[j].x + nx * w;
-    leftZ[j] = pts[j].z + nz * w;
-    rightX[j] = pts[j].x - nx * w;
-    rightZ[j] = pts[j].z - nz * w;
+    leftX[j] = ptsX[j] + nx * w;
+    leftZ[j] = ptsZ[j] + nz * w;
+    rightX[j] = ptsX[j] - nx * w;
+    rightZ[j] = ptsZ[j] - nz * w;
   }
   for (let i = 0; i < n - 1; i++) {
     // Winding gives +y normals: (L_i, L_{i+1}, R_i) and (R_i, L_{i+1}, R_{i+1}).
@@ -684,92 +725,164 @@ function buildWater(data: CampusData, proj: Projection): THREE.BufferGeometry {
 // ---------------------------------------------------------------------------
 
 function buildTrees(data: CampusData, proj: Projection): THREE.BufferGeometry {
+  if (data.trees.length === 0) return new THREE.BufferGeometry();
+
   const parts: THREE.BufferGeometry[] = [];
   const seeds: number[] = [];
-  data.trees.forEach(([lng, lat, mappedHeight, mappedCrown, kind], i) => {
-    const p = proj.toLocal(lng, lat);
+  const trunkColor = new THREE.Color(0x635342);
+  const coniferLowerColor = new THREE.Color(0x425d47);
+  const coniferUpperColor = new THREE.Color(0x567555);
+  const evergreenFoliage = new THREE.Color(0x4a7550);
+  const deciduousBottom = COLORS.tree.clone().multiplyScalar(0.84);
+  const deciduousTop = COLORS.tree.clone().lerp(COLORS.treeTop, 0.44);
+  const evergreenBottom = evergreenFoliage.clone().multiplyScalar(0.84);
+  const evergreenTop = evergreenFoliage.clone().lerp(COLORS.treeTop, 0.14);
+
+  // Pre-build ONE indexed smoothed icosahedron template instead of running
+  // mergeVertices() on 1,500+ individual tree crown lobes.
+  const rawCrown = new THREE.IcosahedronGeometry(1, 1);
+  rawCrown.deleteAttribute('uv');
+  rawCrown.deleteAttribute('normal');
+  const smoothTpl = mergeVertices(rawCrown, 1e-4);
+  rawCrown.dispose();
+  const tplPosAttr = smoothTpl.getAttribute('position') as THREE.BufferAttribute;
+  const tplBasePos = new Float32Array(tplPosAttr.array as Float32Array);
+  const tplVertCount = tplPosAttr.count;
+  const tplAngles = new Float32Array(tplVertCount);
+  for (let v = 0; v < tplVertCount; v++) {
+    tplAngles[v] = Math.atan2(tplBasePos[v * 3 + 2], tplBasePos[v * 3]);
+  }
+  const tplIndices = smoothTpl.index!.array;
+  const lobeTriVerts = tplIndices.length; // 240 non-indexed vertices per lobe
+
+  let deciduousLobeCount = 0;
+  for (let i = 0; i < data.trees.length; i++) {
+    if (data.trees[i][4] !== 1) deciduousLobeCount += 3;
+  }
+
+  const lobePos = new Float32Array(deciduousLobeCount * lobeTriVerts * 3);
+  const lobeNorm = new Float32Array(deciduousLobeCount * lobeTriVerts * 3);
+  const lobeCol = new Float32Array(deciduousLobeCount * lobeTriVerts * 3);
+  const lobeSeeds = new Float32Array(deciduousLobeCount * lobeTriVerts);
+  const vertColors = new Float32Array(tplVertCount * 3);
+  let lobeVertOffset = 0;
+
+  const localP = { x: 0, z: 0 };
+  const addPart = (geom: THREE.BufferGeometry, color: THREE.Color, seasonSeed: number) => {
+    const colored = withColor(geom, color);
+    parts.push(colored);
+    const count = colored.getAttribute('position').count;
+    for (let k = 0; k < count; k++) seeds.push(seasonSeed);
+  };
+
+  for (let i = 0; i < data.trees.length; i++) {
+    const [lng, lat, mappedHeight, mappedCrown, kind] = data.trees[i];
+    const p = proj.toLocalInto(lng, lat, localP);
     const height = mappedHeight ?? 10;
     const radius = mappedCrown ?? 3.7;
     const seed = hash01(`tree:${i}:season`);
-    const add = (geom: THREE.BufferGeometry, color: THREE.Color, seasonSeed: number) => {
-      const colored = withColor(geom, color);
-      parts.push(colored);
-      for (let k = 0; k < colored.getAttribute('position').count; k++) seeds.push(seasonSeed);
-    };
     // Campus oaks have a low, broad crown. Tucking the visible trunk into the
     // lower lobes avoids the lollipop silhouette at the map's home zoom.
     const trunkHeight = Math.max(2.4, height - radius * 1.55);
     const trunkRadius = THREE.MathUtils.clamp(height * 0.035, 0.25, 0.72);
     const trunk = new THREE.CylinderGeometry(trunkRadius * 0.78, trunkRadius, trunkHeight, 8);
     trunk.translate(p.x, trunkHeight / 2, p.z);
-    add(trunk, new THREE.Color(0x635342), -1);
+    addPart(trunk, trunkColor, -1);
     if (kind === 1) {
       const lower = new THREE.ConeGeometry(radius, height * 0.78, 10);
       lower.translate(p.x, height * 0.51, p.z);
-      add(lower, new THREE.Color(0x425d47), -1);
+      addPart(lower, coniferLowerColor, -1);
       const upper = new THREE.ConeGeometry(radius * 0.7, height * 0.58, 10);
       upper.translate(p.x, height * 0.7, p.z);
-      add(upper, new THREE.Color(0x567555), -1);
+      addPart(upper, coniferUpperColor, -1);
     } else {
-      const foliage = kind === 2 ? new THREE.Color(0x4a7550) : COLORS.tree;
       const foliageSeed = kind === 2 ? -1 : seed;
+      const baseBot = kind === 2 ? evergreenBottom : deciduousBottom;
+      const baseTop = kind === 2 ? evergreenTop : deciduousTop;
       const phase = hash01(`tree:${i}:crown`) * Math.PI * 2;
       const shape = hash01(`tree:${i}:shape`);
-      // Three overlapping lobes read as one broad oak from the map and show
-      // irregular branching up close. Low-detail smooth meshes cost fewer
-      // vertices together than the previous single high-detail sphere.
-      const dx = Math.cos(phase), dz = Math.sin(phase);
+      const dx = Math.cos(phase);
+      const dz = Math.sin(phase);
       const lobes = [
         { x: 0, z: 0, y: 0.8, sx: 0.77 + shape * 0.08, sy: 0.86, sz: 0.77, tone: 1 },
         { x: dx * 0.31, z: dz * 0.31, y: 1.06, sx: 0.69, sy: 0.66, sz: 0.67, tone: 0.97 },
         { x: -dx * 0.31, z: -dz * 0.31, y: 1.01, sx: 0.7, sy: 0.7, sz: 0.65, tone: 1.02 },
       ];
+      const tplPosArr = tplPosAttr.array as Float32Array;
       for (let l = 0; l < lobes.length; l++) {
         const lobe = lobes[l];
-        const crown = new THREE.IcosahedronGeometry(1, 1);
-        const positions = crown.getAttribute('position');
-        for (let v = 0; v < positions.count; v++) {
-          const x = positions.getX(v), y = positions.getY(v), z = positions.getZ(v);
-          const angle = Math.atan2(z, x);
-          const edge = 1 + 0.075 * Math.sin(3 * angle + phase + l * 1.8 + y)
+        const phaseOffset = phase + l * 1.8;
+        const botR = baseBot.r * lobe.tone;
+        const botG = baseBot.g * lobe.tone;
+        const botB = baseBot.b * lobe.tone;
+        const topR = baseTop.r * lobe.tone;
+        const topG = baseTop.g * lobe.tone;
+        const topB = baseTop.b * lobe.tone;
+        const yBase = height - radius * lobe.y;
+        const yNormBase = height - radius * 1.8;
+        const yNormSpan = radius * 1.85;
+
+        for (let v = 0; v < tplVertCount; v++) {
+          const bIdx = v * 3;
+          const x = tplBasePos[bIdx];
+          const y = tplBasePos[bIdx + 1];
+          const z = tplBasePos[bIdx + 2];
+          const angle = tplAngles[v];
+          const edge = 1 + 0.075 * Math.sin(3 * angle + phaseOffset + y)
             + 0.035 * Math.sin(6 * angle - phase + y * 2);
-          positions.setXYZ(v,
-            p.x + radius * (lobe.x + x * lobe.sx * edge),
-            height - radius * lobe.y + radius * y * lobe.sy,
-            p.z + radius * (lobe.z + z * lobe.sz * edge),
-          );
+          const wx = p.x + radius * (lobe.x + x * lobe.sx * edge);
+          const wy = yBase + radius * y * lobe.sy;
+          const wz = p.z + radius * (lobe.z + z * lobe.sz * edge);
+          tplPosArr[bIdx] = wx;
+          tplPosArr[bIdx + 1] = wy;
+          tplPosArr[bIdx + 2] = wz;
+
+          const t = THREE.MathUtils.clamp((wy - yNormBase) / yNormSpan, 0, 1);
+          const fleck = 0.975 + 0.025 * Math.sin((wx - p.x) * 1.7 + phase)
+            * Math.sin((wz - p.z) * 2.1 - phase * 0.6 + t * 4);
+          vertColors[bIdx] = (botR + (topR - botR) * t) * fleck;
+          vertColors[bIdx + 1] = (botG + (topG - botG) * t) * fleck;
+          vertColors[bIdx + 2] = (botB + (topB - botB) * t) * fleck;
         }
-        crown.deleteAttribute('uv');
-        crown.deleteAttribute('normal');
-        const smoothCrown = mergeVertices(crown, 1e-4);
-        smoothCrown.computeVertexNormals();
-        const colored = withColor(smoothCrown, foliage);
-        const colors = colored.getAttribute('color');
-        const crownPositions = colored.getAttribute('position');
-        const bottom = foliage.clone().multiplyScalar(0.84 * lobe.tone);
-        const top = foliage.clone().lerp(COLORS.treeTop, kind === 2 ? 0.14 : 0.44)
-          .multiplyScalar(lobe.tone);
-        for (let v = 0; v < colors.count; v++) {
-          const t = THREE.MathUtils.clamp(
-            (crownPositions.getY(v) - (height - radius * 1.8)) / (radius * 1.85), 0, 1,
-          );
-          const localX = crownPositions.getX(v) - p.x;
-          const localZ = crownPositions.getZ(v) - p.z;
-          const fleck = 0.975 + 0.025 * Math.sin(localX * 1.7 + phase)
-            * Math.sin(localZ * 2.1 - phase * 0.6 + t * 4);
-          colors.setXYZ(v,
-            THREE.MathUtils.lerp(bottom.r, top.r, t) * fleck,
-            THREE.MathUtils.lerp(bottom.g, top.g, t) * fleck,
-            THREE.MathUtils.lerp(bottom.b, top.b, t) * fleck,
-          );
+        smoothTpl.computeVertexNormals();
+        const tplNormArr = smoothTpl.getAttribute('normal').array as Float32Array;
+        for (let k = 0; k < lobeTriVerts; k++) {
+          const src = tplIndices[k] * 3;
+          const dst = lobeVertOffset * 3;
+          lobePos[dst] = tplPosArr[src];
+          lobePos[dst + 1] = tplPosArr[src + 1];
+          lobePos[dst + 2] = tplPosArr[src + 2];
+          lobeNorm[dst] = tplNormArr[src];
+          lobeNorm[dst + 1] = tplNormArr[src + 1];
+          lobeNorm[dst + 2] = tplNormArr[src + 2];
+          lobeCol[dst] = vertColors[src];
+          lobeCol[dst + 1] = vertColors[src + 1];
+          lobeCol[dst + 2] = vertColors[src + 2];
+          lobeSeeds[lobeVertOffset] = foliageSeed;
+          lobeVertOffset++;
         }
-        parts.push(colored);
-        for (let v = 0; v < colors.count; v++) seeds.push(foliageSeed);
       }
     }
-  });
-  const merged = mergeAll(parts);
-  merged.setAttribute('seasonSeed', new THREE.BufferAttribute(new Float32Array(seeds), 1));
+  }
+  smoothTpl.dispose();
+
+  const trunkMerged = mergeAll(parts);
+  if (deciduousLobeCount === 0) {
+    trunkMerged.setAttribute('seasonSeed', new THREE.BufferAttribute(new Float32Array(seeds), 1));
+    return trunkMerged;
+  }
+  const lobeGeom = new THREE.BufferGeometry();
+  lobeGeom.setAttribute('position', new THREE.BufferAttribute(lobePos, 3));
+  lobeGeom.setAttribute('normal', new THREE.BufferAttribute(lobeNorm, 3));
+  lobeGeom.setAttribute('color', new THREE.BufferAttribute(lobeCol, 3));
+
+  const trunkVerts = trunkMerged.getAttribute('position')?.count ?? 0;
+  const totalSeeds = new Float32Array(trunkVerts + lobeSeeds.length);
+  totalSeeds.set(seeds, 0);
+  totalSeeds.set(lobeSeeds, trunkVerts);
+
+  const merged = trunkVerts > 0 ? mergeAll([trunkMerged, lobeGeom]) : lobeGeom;
+  merged.setAttribute('seasonSeed', new THREE.BufferAttribute(totalSeeds, 1));
   return merged;
 }
 
@@ -840,33 +953,80 @@ interface LampGeometries {
   flickerIndices: Set<number>;
 }
 
+function stampTemplatePosNorm(
+  tpl: THREE.BufferGeometry,
+  points: { x: number; z: number }[],
+  skipIndices?: Set<number>,
+): THREE.BufferGeometry {
+  const count = skipIndices ? points.length - skipIndices.size : points.length;
+  if (count <= 0) return new THREE.BufferGeometry();
+  const srcPos = tpl.getAttribute('position').array as Float32Array;
+  const srcNorm = tpl.getAttribute('normal').array as Float32Array;
+  const srcUv = tpl.getAttribute('uv')?.array as Float32Array | undefined;
+  const vCount = srcPos.length / 3;
+  const posArr = new Float32Array(count * vCount * 3);
+  const normArr = new Float32Array(count * vCount * 3);
+  const uvArr = srcUv ? new Float32Array(count * vCount * 2) : null;
+  let dst = 0;
+  let uvDst = 0;
+  for (let i = 0; i < points.length; i++) {
+    if (skipIndices?.has(i)) continue;
+    const { x, z } = points[i];
+    for (let v = 0; v < vCount; v++) {
+      const s = v * 3;
+      posArr[dst] = srcPos[s] + x;
+      posArr[dst + 1] = srcPos[s + 1];
+      posArr[dst + 2] = srcPos[s + 2] + z;
+      normArr[dst] = srcNorm[s];
+      normArr[dst + 1] = srcNorm[s + 1];
+      normArr[dst + 2] = srcNorm[s + 2];
+      dst += 3;
+      if (uvArr && srcUv) {
+        const u = v * 2;
+        uvArr[uvDst] = srcUv[u];
+        uvArr[uvDst + 1] = srcUv[u + 1];
+        uvDst += 2;
+      }
+    }
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  geom.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+  if (uvArr) geom.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+  return geom;
+}
+
 function buildLamps(data: CampusData, proj: Projection): LampGeometries {
   const candidates: LampPoint[] = [];
+  const localP = { x: 0, z: 0 };
   data.roads.forEach((road, ri) => {
     if (road.kind !== 'road' && road.kind !== 'path') return;
     if (!road.line || road.line.length < 2) return;
-    const pts: { x: number; z: number }[] = [];
-    for (const [lng, lat] of road.line) {
-      const p = proj.toLocal(lng, lat);
-      const last = pts[pts.length - 1];
-      if (last && Math.hypot(last.x - p.x, last.z - p.z) < 0.2) continue;
-      pts.push(p);
+    const ptsX: number[] = [];
+    const ptsZ: number[] = [];
+    for (let k = 0; k < road.line.length; k++) {
+      const [lng, lat] = road.line[k];
+      const p = proj.toLocalInto(lng, lat, localP);
+      const len = ptsX.length;
+      if (len > 0 && Math.hypot(ptsX[len - 1] - p.x, ptsZ[len - 1] - p.z) < 0.2) continue;
+      ptsX.push(p.x);
+      ptsZ.push(p.z);
     }
-    if (pts.length < 2) return;
+    if (ptsX.length < 2) return;
     const offset = Math.max(road.width ?? 3, MIN_ROAD_WIDTH) / 2 + LAMP_EDGE_OFFSET;
     // Deterministic phase so lamps don't stack on shared line start points.
     let nextAt = LAMP_SPACING * (0.35 + 0.3 * hash01(`lamp:${ri}:start`));
     let acc = 0;
     let ordinal = 0;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const dx = pts[i + 1].x - pts[i].x;
-      const dz = pts[i + 1].z - pts[i].z;
+    for (let i = 0; i < ptsX.length - 1; i++) {
+      const dx = ptsX[i + 1] - ptsX[i];
+      const dz = ptsZ[i + 1] - ptsZ[i];
       const len = Math.hypot(dx, dz);
       if (len < 1e-3) continue;
       while (acc + len >= nextAt) {
         const t = (nextAt - acc) / len;
-        const px = pts[i].x + dx * t;
-        const pz = pts[i].z + dz * t;
+        const px = ptsX[i] + dx * t;
+        const pz = ptsZ[i] + dz * t;
         const nx = -dz / len; // left normal of the segment
         const nz = dx / len;
         const side = ordinal % 2 === 0 ? 1 : -1;
@@ -883,7 +1043,7 @@ function buildLamps(data: CampusData, proj: Projection): LampGeometries {
   });
 
   // Dedupe: 12m grid neighborhood check (parallel/intersecting paths).
-  const grid = new Map<string, { x: number; z: number }[]>();
+  const grid = new Map<number, { x: number; z: number }[]>();
   const accepted: LampPoint[] = [];
   for (const c of candidates) {
     const gx = Math.floor(c.x / LAMP_DEDUPE);
@@ -891,7 +1051,7 @@ function buildLamps(data: CampusData, proj: Projection): LampGeometries {
     let tooClose = false;
     for (let ix = gx - 1; ix <= gx + 1 && !tooClose; ix++) {
       for (let iz = gz - 1; iz <= gz + 1 && !tooClose; iz++) {
-        const bucket = grid.get(`${ix},${iz}`);
+        const bucket = grid.get((ix + 32768) * 65536 + (iz + 32768));
         if (!bucket) continue;
         for (const p of bucket) {
           const ddx = p.x - c.x;
@@ -905,7 +1065,7 @@ function buildLamps(data: CampusData, proj: Projection): LampGeometries {
     }
     if (tooClose) continue;
     accepted.push(c);
-    const key = `${gx},${gz}`;
+    const key = (gx + 32768) * 65536 + (gz + 32768);
     let bucket = grid.get(key);
     if (!bucket) {
       bucket = [];
@@ -964,28 +1124,38 @@ function buildLamps(data: CampusData, proj: Projection): LampGeometries {
   }
   const flickerIdx = new Set(lateByIdx.keys());
 
-  const poleParts: THREE.BufferGeometry[] = [];
-  const headParts: THREE.BufferGeometry[] = [];
+  const rawPole = new THREE.CylinderGeometry(0.09, 0.14, LAMP_POLE_HEIGHT, 5);
+  rawPole.translate(0, LAMP_POLE_HEIGHT / 2, 0);
+  const poleTpl = rawPole.index ? rawPole.toNonIndexed() : rawPole;
+  poleTpl.deleteAttribute('uv');
+  if (rawPole !== poleTpl) rawPole.dispose();
+
+  const rawHead = new THREE.SphereGeometry(0.45, 6, 5);
+  rawHead.translate(0, LAMP_HEAD_Y, 0);
+  const headTpl = rawHead.index ? rawHead.toNonIndexed() : rawHead;
+  headTpl.deleteAttribute('uv');
+  if (rawHead !== headTpl) rawHead.dispose();
+
+  const poles = stampTemplatePosNorm(poleTpl, accepted);
+  const heads = stampTemplatePosNorm(headTpl, accepted, flickerIdx);
+  poleTpl.dispose();
+  headTpl.dispose();
+
   const flickerHeads: THREE.BufferGeometry[] = [];
   const flickerGlow: THREE.BufferGeometry[] = [];
   const flickerLate: boolean[] = [];
-  accepted.forEach((p, i) => {
-    const pole = new THREE.CylinderGeometry(0.09, 0.14, LAMP_POLE_HEIGHT, 5);
-    pole.translate(p.x, LAMP_POLE_HEIGHT / 2, p.z);
-    poleParts.push(pole);
+  for (let i = 0; i < accepted.length; i++) {
+    if (!flickerIdx.has(i)) continue;
+    const p = accepted[i];
     const head = new THREE.SphereGeometry(0.45, 6, 5);
     head.translate(p.x, LAMP_HEAD_Y, p.z);
-    if (flickerIdx.has(i)) {
-      flickerHeads.push(head);
-      flickerGlow.push(lampGlowDisc(p));
-      flickerLate.push(lateByIdx.get(i) === true);
-    } else {
-      headParts.push(head);
-    }
-  });
+    flickerHeads.push(head);
+    flickerGlow.push(lampGlowDisc(p));
+    flickerLate.push(lateByIdx.get(i) === true);
+  }
   return {
-    poles: mergeAll(poleParts),
-    heads: mergeAll(headParts),
+    poles,
+    heads,
     points: accepted,
     flickerHeads,
     flickerGlow,
@@ -1001,21 +1171,23 @@ function lampGlowDisc(p: LampPoint): THREE.BufferGeometry {
   disc.translate(p.x, LAMP_POOL_Y, p.z);
   // KEEP uv: scene.ts maps a radial-gradient texture through it (uv spans
   // the unit square per disc, so each disc samples the full glow falloff).
-  return disc.index ? disc.toNonIndexed() : disc;
+  const out = disc.index ? disc.toNonIndexed() : disc;
+  if (out !== disc) disc.dispose();
+  return out;
 }
 
 /** Flat ground-glow discs under every accepted lamp. Merged into ONE
  * geometry; scene.ts applies a radial-gradient texture and drives opacity
  * from sun elevation (invisible by day, soft warm pools at night). */
 function buildLampGlow(points: LampPoint[], skip: Set<number>): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  points.forEach((p, i) => {
-    // Flicker lamps carry their own pool so it can dim with the head; leaving
-    // one here too would keep a steady pool glowing under the stutter.
-    if (skip.has(i)) return;
-    parts.push(lampGlowDisc(p));
-  });
-  return mergeAll(parts);
+  const rawDisc = new THREE.CircleGeometry(LAMP_POOL_RADIUS, 20);
+  rawDisc.rotateX(-Math.PI / 2);
+  rawDisc.translate(0, LAMP_POOL_Y, 0);
+  const discTpl = rawDisc.index ? rawDisc.toNonIndexed() : rawDisc;
+  if (rawDisc !== discTpl) rawDisc.dispose();
+  const out = stampTemplatePosNorm(discTpl, points, skip);
+  discTpl.dispose();
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -1109,49 +1281,73 @@ function buildSnowPatches(data: CampusData, proj: Projection): THREE.BufferGeome
   // One buffer for the lot: a soft disc per drift = centre fan (opaque core)
   // plus a rim skirt fading to alpha 0. RGBA vertex colours carry both the
   // per-drift brightness and the feather.
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const colors: number[] = [];
+  const vertsPerPatch = SNOW_PATCH_SEGMENTS * 9;
+  const totalVerts = patches.length * vertsPerPatch;
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const colors = new Float32Array(totalVerts * 4);
+  const coreX = new Float32Array(SNOW_PATCH_SEGMENTS);
+  const coreZ = new Float32Array(SNOW_PATCH_SEGMENTS);
+  const rimX = new Float32Array(SNOW_PATCH_SEGMENTS);
+  const rimZ = new Float32Array(SNOW_PATCH_SEGMENTS);
+  const cosAng = new Float32Array(SNOW_PATCH_SEGMENTS);
+  const sinAng = new Float32Array(SNOW_PATCH_SEGMENTS);
+  for (let i = 0; i < SNOW_PATCH_SEGMENTS; i++) {
+    const ang = (i / SNOW_PATCH_SEGMENTS) * Math.PI * 2;
+    cosAng[i] = Math.cos(ang);
+    sinAng[i] = Math.sin(ang);
+  }
+  let pOff = 0;
+  let cOff = 0;
   const push = (x: number, z: number, a: number, b: number): void => {
-    positions.push(x, 0, z);
-    normals.push(0, 1, 0);
-    colors.push(b, b, b, a);
+    positions[pOff] = x;
+    positions[pOff + 1] = SNOW_PATCH_Y;
+    positions[pOff + 2] = z;
+    normals[pOff] = 0;
+    normals[pOff + 1] = 1;
+    normals[pOff + 2] = 0;
+    pOff += 3;
+    colors[cOff] = b;
+    colors[cOff + 1] = b;
+    colors[cOff + 2] = b;
+    colors[cOff + 3] = a;
+    cOff += 4;
   };
 
   for (const p of patches) {
-    const core: [number, number][] = [];
-    const rim: [number, number][] = [];
+    const pxKey = p.x.toFixed(1);
+    const pzKey = p.z.toFixed(1);
     for (let i = 0; i < SNOW_PATCH_SEGMENTS; i++) {
-      const ang = (i / SNOW_PATCH_SEGMENTS) * Math.PI * 2;
       const wob =
-        1 + (hash01(`${p.x.toFixed(1)}:${p.z.toFixed(1)}:${i}`) - 0.5) * SNOW_PATCH_WOBBLE;
+        1 + (hash01(`${pxKey}:${pzKey}:${i}`) - 0.5) * SNOW_PATCH_WOBBLE;
       const rr = p.r * wob;
-      core.push([p.x + Math.cos(ang) * rr * SNOW_CORE_FRACTION, p.z + Math.sin(ang) * rr * SNOW_CORE_FRACTION]);
-      rim.push([p.x + Math.cos(ang) * rr, p.z + Math.sin(ang) * rr]);
+      coreX[i] = p.x + cosAng[i] * rr * SNOW_CORE_FRACTION;
+      coreZ[i] = p.z + sinAng[i] * rr * SNOW_CORE_FRACTION;
+      rimX[i] = p.x + cosAng[i] * rr;
+      rimZ[i] = p.z + sinAng[i] * rr;
     }
     for (let i = 0; i < SNOW_PATCH_SEGMENTS; i++) {
       const j = (i + 1) % SNOW_PATCH_SEGMENTS;
       // Opaque core fan (CCW in world x/z so the +y normal faces up).
       push(p.x, p.z, 1, p.bright);
-      push(core[j][0], core[j][1], 1, p.bright);
-      push(core[i][0], core[i][1], 1, p.bright);
+      push(coreX[j], coreZ[j], 1, p.bright);
+      push(coreX[i], coreZ[i], 1, p.bright);
       // Feathered skirt: core (alpha 1) -> rim (alpha 0).
-      push(core[i][0], core[i][1], 1, p.bright);
-      push(core[j][0], core[j][1], 1, p.bright);
-      push(rim[j][0], rim[j][1], 0, p.bright);
-      push(core[i][0], core[i][1], 1, p.bright);
-      push(rim[j][0], rim[j][1], 0, p.bright);
-      push(rim[i][0], rim[i][1], 0, p.bright);
+      push(coreX[i], coreZ[i], 1, p.bright);
+      push(coreX[j], coreZ[j], 1, p.bright);
+      push(rimX[j], rimZ[j], 0, p.bright);
+      push(coreX[i], coreZ[i], 1, p.bright);
+      push(rimX[j], rimZ[j], 0, p.bright);
+      push(rimX[i], rimZ[i], 0, p.bright);
     }
   }
 
   const geom = new THREE.BufferGeometry();
-  geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
-  geom.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(normals), 3));
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geom.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   // itemSize 4: three multiplies the alpha channel into fragment alpha, which
   // is what makes the rim fade instead of just going grey.
-  geom.setAttribute('color', new THREE.BufferAttribute(new Float32Array(colors), 4));
-  geom.translate(0, SNOW_PATCH_Y, 0);
+  geom.setAttribute('color', new THREE.BufferAttribute(colors, 4));
   return geom;
 }
 
@@ -1192,28 +1388,17 @@ interface ShrubSpec {
   h: number;
 }
 
-function shrubGeometry(spec: ShrubSpec): THREE.BufferGeometry {
-  const key = spec.key;
-  const r = 0.8 + 0.8 * hash01(`${key}:r`);
-  const geom = new THREE.IcosahedronGeometry(r, 0);
-  geom.rotateY(hash01(`${key}:rot`) * Math.PI * 2);
-  geom.scale(1, 0.55 + 0.15 * hash01(`${key}:sq`), 1); // squash (normals fixed by applyMatrix4)
-  geom.translate(spec.x, r * 0.42, spec.z); // nestled into the ground
-  const color = SHRUB_BASE.clone();
-  color.offsetHSL(
-    (hash01(`${key}:h`) - 0.5) * 0.03,
-    (hash01(`${key}:s`) - 0.5) * 0.06,
-    (hash01(`${key}:l`) - 0.5) * 0.07,
-  );
-  return withColor(geom, color);
-}
-
-function buildShrubs(data: CampusData, proj: Projection, lampPoints: LampPoint[]): THREE.BufferGeometry {
+function buildShrubs(
+  data: CampusData,
+  proj: Projection,
+  lampPoints: LampPoint[],
+  shapeCache?: Map<CampusBuilding, THREE.Vector2[]>,
+): THREE.BufferGeometry {
   const specs: ShrubSpec[] = [];
   for (const b of data.buildings) {
     if (!b.footprint || b.footprint.length < 3) continue;
     if (hash01(`${b.id}:shrub`) >= SHRUB_BUILDING_FRACTION) continue;
-    const pts = ringToShapePoints(b.footprint, proj);
+    const pts = getBuildingPts(b, proj, shapeCache);
     if (pts.length < 3) continue;
     const { cx, cy } = centroidOf(pts);
     const n = 1 + Math.floor(hash01(`${b.id}:shrubN`) * 3); // 1..3
@@ -1258,7 +1443,65 @@ function buildShrubs(data: CampusData, proj: Projection, lampPoints: LampPoint[]
     pathAdded++;
   }
 
-  return mergeAll(specs.map(shrubGeometry));
+  if (specs.length === 0) return new THREE.BufferGeometry();
+
+  const rawTpl = new THREE.IcosahedronGeometry(1, 0);
+  const tpl = rawTpl.index ? rawTpl.toNonIndexed() : rawTpl;
+  if (rawTpl !== tpl) rawTpl.dispose();
+  const srcPos = tpl.getAttribute('position').array as Float32Array;
+  const srcNorm = tpl.getAttribute('normal').array as Float32Array;
+  const verts = srcPos.length / 3;
+  const totalVerts = specs.length * verts;
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const colors = new Float32Array(totalVerts * 3);
+  const color = new THREE.Color();
+
+  let dst = 0;
+  for (let i = 0; i < specs.length; i++) {
+    const spec = specs[i];
+    const key = spec.key;
+    const r = 0.8 + 0.8 * hash01(`${key}:r`);
+    const rot = hash01(`${key}:rot`) * Math.PI * 2;
+    const sy = 0.55 + 0.15 * hash01(`${key}:sq`);
+    const cosY = Math.cos(rot);
+    const sinY = Math.sin(rot);
+    const ty = r * 0.42;
+    color.copy(SHRUB_BASE).offsetHSL(
+      (hash01(`${key}:h`) - 0.5) * 0.03,
+      (hash01(`${key}:s`) - 0.5) * 0.06,
+      (hash01(`${key}:l`) - 0.5) * 0.07,
+    );
+    for (let v = 0; v < verts; v++) {
+      const s = v * 3;
+      const px = srcPos[s] * r;
+      const py = srcPos[s + 1] * r * sy;
+      const pz = srcPos[s + 2] * r;
+      positions[dst] = px * cosY + pz * sinY + spec.x;
+      positions[dst + 1] = py + ty;
+      positions[dst + 2] = -px * sinY + pz * cosY + spec.z;
+
+      const rnx = srcNorm[s] * cosY + srcNorm[s + 2] * sinY;
+      const rny = srcNorm[s + 1] / sy;
+      const rnz = -srcNorm[s] * sinY + srcNorm[s + 2] * cosY;
+      const invLen = 1 / (Math.hypot(rnx, rny, rnz) || 1);
+      normals[dst] = rnx * invLen;
+      normals[dst + 1] = rny * invLen;
+      normals[dst + 2] = rnz * invLen;
+
+      colors[dst] = color.r;
+      colors[dst + 1] = color.g;
+      colors[dst + 2] = color.b;
+      dst += 3;
+    }
+  }
+  tpl.dispose();
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geom.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geom;
 }
 
 // ---------------------------------------------------------------------------
@@ -1299,14 +1542,19 @@ interface FacadeWindow {
 /** One layout feeds daylight glazing, night lights, and their dark reveals.
  * The shared positions prevent a second facade pattern from drifting out of
  * alignment as the user switches time of day. */
-export function windowPlacements(data: CampusData, proj: Projection, daylight: boolean): FacadeWindow[] {
+export function windowPlacements(
+  data: CampusData,
+  proj: Projection,
+  daylight: boolean,
+  shapeCache?: Map<CampusBuilding, THREE.Vector2[]>,
+): FacadeWindow[] {
   const wins: FacadeWindow[] = [];
   for (const b of data.buildings) {
     if (daylight && !b.name) continue;
     const name = (b.name ?? '').toLowerCase();
     if (/stadium|arena|fieldhouse|field house|recreation|xfinity|parking garage|garage|utility|scub|hvac/.test(name)) continue;
     if (!b.footprint || b.footprint.length < 3) continue;
-    const pts = ringToShapePoints(b.footprint, proj);
+    const pts = getBuildingPts(b, proj, shapeCache);
     if (pts.length < 3) continue;
     const modern = /iribe|physical sciences|edward st|idea factory|thurgood marshall|hotel|clarice smith|jeong h\. kim|engineering|science|technology/.test(name);
     const historic = TRIMMED_HISTORIC_BUILDINGS.has(b.id) || b.id === 'way/23408799' || b.id === 'way/23580263' || b.id === 'way/23544752';
@@ -1347,10 +1595,13 @@ export function windowPlacements(data: CampusData, proj: Projection, daylight: b
       for (let d = WIN_EDGE_MARGIN + trimHalfWidth + phase;
         d + trimHalfWidth <= len - WIN_EDGE_MARGIN; d += WIN_COL_SPACING) {
         for (let y0 = firstRowY; y0 + windowH <= wallH - WIN_TOP_MARGIN; y0 += rowSpacing) {
-          const lit = hash01(`${b.id}:win:${wi}`) < litFrac;
+          const lit = daylight || hash01(`${b.id}:win:${wi}`) < litFrac;
+          if (!lit) {
+            wi++;
+            continue;
+          }
           const h = hash01(`${b.id}:winord:${wi}`);
           wi++;
-          if (!daylight && !lit) continue;
           const offset = daylight ? WIN_OFFSET : WIN_OFFSET + 0.025;
           const mx = a.x + ux * d + ox * offset;
           const my = a.y + uy * d + oy * offset;
@@ -1375,8 +1626,7 @@ export function windowPlacements(data: CampusData, proj: Projection, daylight: b
   return wins;
 }
 
-function buildWindows(data: CampusData, proj: Projection, daylight = false): THREE.BufferGeometry {
-  const wins = windowPlacements(data, proj, daylight);
+function buildWindowsFromPlacements(wins: FacadeWindow[]): THREE.BufferGeometry {
   const positions = new Float32Array(wins.length * 18);
   let o = 0;
   for (const w of wins) {
@@ -1402,16 +1652,17 @@ function buildWindows(data: CampusData, proj: Projection, daylight = false): THR
 /** Recess shadow plus a thin projecting sill. The daytime and night panes
  * both share the same placement; these details remain in the buildings mesh
  * and add no draw calls. */
-function buildWindowReveals(data: CampusData, proj: Projection): THREE.BufferGeometry {
-  const wins = windowPlacements(data, proj, true);
-  const pos: number[] = [];
-  const norm: number[] = [];
-  const cols: number[] = [];
+function buildWindowReveals(wins: FacadeWindow[]): THREE.BufferGeometry {
+  const floats = wins.length * 36;
+  const pos = new Float32Array(floats);
+  const norm = new Float32Array(floats);
+  const cols = new Float32Array(floats);
   const dark = new THREE.Color(0x42494a);
   const metal = new THREE.Color(0x465963);
   const stone = new THREE.Color(0xc7bfaf);
   const brickSill = new THREE.Color(0xab8e7d);
   const metalSill = new THREE.Color(0x899899);
+  let o = 0;
   const quad = (w: FacadeWindow, y0: number, y1: number, width: number, offset: number, color: THREE.Color) => {
     const nx = -w.tz;
     const nz = w.tx;
@@ -1422,12 +1673,18 @@ function buildWindowReveals(data: CampusData, proj: Projection): THREE.BufferGeo
     const az = cz - w.tz * hw;
     const bx = cx + w.tx * hw;
     const bz = cz + w.tz * hw;
-    pos.push(ax, y0, az, bx, y0, bz, bx, y1, bz,
-      ax, y0, az, bx, y1, bz, ax, y1, az);
+    pos[o] = ax; pos[o + 1] = y0; pos[o + 2] = az;
+    pos[o + 3] = bx; pos[o + 4] = y0; pos[o + 5] = bz;
+    pos[o + 6] = bx; pos[o + 7] = y1; pos[o + 8] = bz;
+    pos[o + 9] = ax; pos[o + 10] = y0; pos[o + 11] = az;
+    pos[o + 12] = bx; pos[o + 13] = y1; pos[o + 14] = bz;
+    pos[o + 15] = ax; pos[o + 16] = y1; pos[o + 17] = az;
     for (let i = 0; i < 6; i++) {
-      norm.push(nx, 0, nz);
-      cols.push(color.r, color.g, color.b);
+      const vo = o + i * 3;
+      norm[vo] = nx; norm[vo + 1] = 0; norm[vo + 2] = nz;
+      cols[vo] = color.r; cols[vo + 1] = color.g; cols[vo + 2] = color.b;
     }
+    o += 18;
   };
   for (const w of wins) {
     // The dark surround sits 8cm behind the glazing plane so both remain
@@ -1438,9 +1695,9 @@ function buildWindowReveals(data: CampusData, proj: Projection): THREE.BufferGeo
       w.style === 'metal' ? metalSill : w.style === 'stone' ? stone : brickSill);
   }
   const geom = new THREE.BufferGeometry();
-  geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geom.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
-  geom.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geom.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+  geom.setAttribute('color', new THREE.BufferAttribute(cols, 3));
   return geom;
 }
 
@@ -1456,11 +1713,15 @@ function buildWindowReveals(data: CampusData, proj: Projection): THREE.BufferGeo
 
 const CONTACT_SHADOW_SCALE = 1.06;
 
-function buildContactShadows(data: CampusData, proj: Projection): THREE.BufferGeometry {
+function buildContactShadows(
+  data: CampusData,
+  proj: Projection,
+  shapeCache?: Map<CampusBuilding, THREE.Vector2[]>,
+): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   for (const b of data.buildings) {
     if (!b.footprint || b.footprint.length < 3) continue;
-    const pts = ringToShapePoints(b.footprint, proj);
+    const pts = getBuildingPts(b, proj, shapeCache);
     if (pts.length < 3) continue;
     let cx = 0;
     let cy = 0;
@@ -1490,6 +1751,7 @@ function buildContactShadows(data: CampusData, proj: Projection): THREE.BufferGe
     geom.rotateX(-Math.PI / 2);
     geom.translate(0, CONTACT_SHADOW_Y, 0);
     const flat = geom.toNonIndexed();
+    if (flat !== geom) geom.dispose();
     flat.deleteAttribute('uv');
     flat.deleteAttribute('normal'); // unlit MeshBasicMaterial needs positions only
     parts.push(flat);
@@ -1502,6 +1764,8 @@ function buildContactShadows(data: CampusData, proj: Projection): THREE.BufferGe
 export function buildSceneGeometries(data: CampusData, proj: Projection): CampusGeometries {
   const ground = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE);
   ground.rotateX(-Math.PI / 2);
+  const shapeCache = new Map<CampusBuilding, THREE.Vector2[]>();
+  const dayWins = windowPlacements(data, proj, true, shapeCache);
   const lamps = buildLamps(data, proj);
   const buildingMaxHeights: Record<string, number> = {};
   for (const b of data.buildings) {
@@ -1509,12 +1773,12 @@ export function buildSceneGeometries(data: CampusData, proj: Projection): Campus
   }
   return {
     ground,
-    buildings: buildBuildings(data, proj),
+    buildings: buildBuildings(data, proj, dayWins, shapeCache),
     roads: buildRoads(data, proj),
     areas: buildAreas(data, proj),
     water: buildWater(data, proj),
     trees: buildTrees(data, proj),
-    contactShadows: buildContactShadows(data, proj),
+    contactShadows: buildContactShadows(data, proj, shapeCache),
     lampPoles: lamps.poles,
     lampHeads: lamps.heads,
     lampGlow: buildLampGlow(lamps.points, lamps.flickerIndices),
@@ -1522,9 +1786,9 @@ export function buildSceneGeometries(data: CampusData, proj: Projection): Campus
     lampFlickerGlow: lamps.flickerGlow,
     lampFlickerLate: lamps.flickerLate,
     snowPatches: buildSnowPatches(data, proj),
-    windows: buildWindows(data, proj),
-    dayWindows: buildWindows(data, proj, true),
-    shrubs: buildShrubs(data, proj, lamps.points),
+    windows: buildWindowsFromPlacements(windowPlacements(data, proj, false, shapeCache)),
+    dayWindows: buildWindowsFromPlacements(dayWins),
+    shrubs: buildShrubs(data, proj, lamps.points, shapeCache),
     parkedCars: buildParkedCars(data, proj),
     buildingMaxHeights,
   };
@@ -1533,14 +1797,16 @@ export function buildSceneGeometries(data: CampusData, proj: Projection): Campus
 /** Static scenery viewed through an interior window. Reuse the campus models
  * without building night effects, snowfall, traffic, or another renderer. */
 export function buildSurroundingsGeometries(data: CampusData, proj: Projection) {
+  const shapeCache = new Map<CampusBuilding, THREE.Vector2[]>();
+  const dayWins = windowPlacements(data, proj, true, shapeCache);
   return {
-    buildings: buildBuildings(data, proj),
+    buildings: buildBuildings(data, proj, dayWins, shapeCache),
     roads: buildRoads(data, proj),
     areas: buildAreas(data, proj),
     water: buildWater(data, proj),
     trees: buildTrees(data, proj),
-    shrubs: buildShrubs(data, proj, []),
-    dayWindows: buildWindows(data, proj, true),
+    shrubs: buildShrubs(data, proj, [], shapeCache),
+    dayWindows: buildWindowsFromPlacements(dayWins),
     parkedCars: buildParkedCars(data, proj),
   };
 }

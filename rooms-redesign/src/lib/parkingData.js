@@ -106,15 +106,16 @@ function formatParkingTime(timeString) {
   return `${normalizedHour}:${String(minutes).padStart(2, '0')} ${suffix}`;
 }
 
-function isWithinWeekendWindow(date) {
+const WEEKEND_START_MINUTES = parseTimeToMinutes(PARKING_RULES.global_rules.weekend_start.time);
+const WEEKEND_END_MINUTES = parseTimeToMinutes(PARKING_RULES.global_rules.weekend_end.time);
+
+function isWithinWeekendWindow(zonedDate) {
   if (!PARKING_RULES.global_rules.weekend_unrestricted) return false;
 
-  const day = date.getDay();
-  const minutes = date.getHours() * 60 + date.getMinutes();
-  const weekendStartMinutes = parseTimeToMinutes(PARKING_RULES.global_rules.weekend_start.time);
-  const weekendEndMinutes = parseTimeToMinutes(PARKING_RULES.global_rules.weekend_end.time);
+  const day = zonedDate.getDay();
+  const minutes = zonedDate.getHours() * 60 + zonedDate.getMinutes();
 
-  if (day === PARKING_RULES.global_rules.weekend_start.day && minutes >= weekendStartMinutes) {
+  if (day === PARKING_RULES.global_rules.weekend_start.day && minutes >= WEEKEND_START_MINUTES) {
     return true;
   }
 
@@ -122,7 +123,7 @@ function isWithinWeekendWindow(date) {
     return true;
   }
 
-  if (day === PARKING_RULES.global_rules.weekend_end.day && minutes < weekendEndMinutes) {
+  if (day === PARKING_RULES.global_rules.weekend_end.day && minutes < WEEKEND_END_MINUTES) {
     return true;
   }
 
@@ -236,9 +237,7 @@ export function getParkingReferenceDate(viewMode, selectedStartDateTime) {
   return viewMode === 'now' ? new Date() : selectedStartDateTime;
 }
 
-export function getParkingStatus(lot, referenceDate = new Date()) {
-  const zonedDate = toZonedTime(referenceDate, PARKING_TIME_ZONE);
-
+function getParkingStatusForZonedDate(lot, zonedDate) {
   if (lot.kind === 'paid') {
     return 'Visitor';
   }
@@ -254,6 +253,13 @@ export function getParkingStatus(lot, referenceDate = new Date()) {
   const startMinutes = parseTimeToMinutes(weekdays.start);
   const endMinutes = parseTimeToMinutes(weekdays.end);
   return isWithinOvernightRange(minutes, startMinutes, endMinutes) ? 'Free' : 'Restricted';
+}
+
+export function getParkingStatus(lot, referenceDate = new Date()) {
+  if (lot.kind === 'paid') {
+    return 'Visitor';
+  }
+  return getParkingStatusForZonedDate(lot, toZonedTime(referenceDate, PARKING_TIME_ZONE));
 }
 
 export function getParkingStatusLabel(status) {
@@ -273,44 +279,62 @@ function getParkingRuleSummary(lot, kind) {
   return `Free weekdays ${formatParkingTime(weekdays.start)}–${formatParkingTime(weekdays.end)} · Free all day on weekends`;
 }
 
-export function getParkingFeatures(referenceDate = new Date()) {
-  const freeLots = Object.entries(PARKING_RULES.free_lots).map(([name, lot]) => {
-    const offset = PARKING_DISPLAY_OFFSETS[name] || { lat: 0, lng: 0 };
-    return ({
-    type: 'Feature',
-    geometry: {
-      type: 'Point',
-      coordinates: [lot.lng + offset.lng, lot.lat + offset.lat],
-    },
-    properties: {
-      name,
-      description: lot.description,
-      status: getParkingStatus({ ...lot, kind: 'free' }, referenceDate),
-      kind: 'free',
-      detail: getParkingRuleSummary(lot, 'free'),
-      trueLongitude: lot.lng,
-      trueLatitude: lot.lat,
-    },
-  })});
+const FREE_LOT_ENTRIES = Object.entries(PARKING_RULES.free_lots).map(([name, lot]) => {
+  const offset = PARKING_DISPLAY_OFFSETS[name] || { lat: 0, lng: 0 };
+  return {
+    name,
+    lot: { ...lot, kind: 'free' },
+    detail: getParkingRuleSummary(lot, 'free'),
+    coordinates: [lot.lng + offset.lng, lot.lat + offset.lat],
+  };
+});
 
-  const visitorGarages = Object.entries(PARKING_RULES.paid_visitor_garages).map(([name, lot]) => {
-    const offset = PARKING_DISPLAY_OFFSETS[name] || { lat: 0, lng: 0 };
-    return ({
+const VISITOR_GARAGE_ENTRIES = Object.entries(PARKING_RULES.paid_visitor_garages).map(([name, lot]) => {
+  const offset = PARKING_DISPLAY_OFFSETS[name] || { lat: 0, lng: 0 };
+  return {
+    name,
+    lot: { ...lot, kind: 'paid' },
+    detail: getParkingRuleSummary(lot, 'paid'),
+    coordinates: [lot.lng + offset.lng, lot.lat + offset.lat],
+  };
+});
+
+export function getParkingFeatures(referenceDate = new Date()) {
+  const zonedDate = toZonedTime(referenceDate, PARKING_TIME_ZONE);
+
+  const freeLots = FREE_LOT_ENTRIES.map(({ name, lot, detail, coordinates }) => ({
     type: 'Feature',
     geometry: {
       type: 'Point',
-      coordinates: [lot.lng + offset.lng, lot.lat + offset.lat],
+      coordinates,
     },
     properties: {
       name,
       description: lot.description,
-      status: getParkingStatus({ ...lot, kind: 'paid' }, referenceDate),
-      kind: 'paid',
-      detail: getParkingRuleSummary(lot, 'paid'),
+      status: getParkingStatusForZonedDate(lot, zonedDate),
+      kind: 'free',
+      detail,
       trueLongitude: lot.lng,
       trueLatitude: lot.lat,
     },
-  })});
+  }));
+
+  const visitorGarages = VISITOR_GARAGE_ENTRIES.map(({ name, lot, detail, coordinates }) => ({
+    type: 'Feature',
+    geometry: {
+      type: 'Point',
+      coordinates,
+    },
+    properties: {
+      name,
+      description: lot.description,
+      status: 'Visitor',
+      kind: 'paid',
+      detail,
+      trueLongitude: lot.lng,
+      trueLatitude: lot.lat,
+    },
+  }));
 
   return [...freeLots, ...visitorGarages];
 }

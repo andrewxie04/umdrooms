@@ -2,6 +2,47 @@
 
 import { toZonedTime, format } from 'date-fns-tz';
 
+const CAMPUS_TIME_ZONE = 'America/New_York';
+const zonedTimeCache = new Map();
+const dateKeyCache = new Map();
+const decimalHourLabelCache = new Map();
+const _scratchStart = new Date();
+const _scratchEnd = new Date();
+
+function cachedZonedTime(date = null) {
+  if (!date) return toZonedTime(new Date(), CAMPUS_TIME_ZONE);
+  const ts = date.getTime();
+  if (Number.isNaN(ts)) return toZonedTime(date, CAMPUS_TIME_ZONE);
+  let zonedMs = zonedTimeCache.get(ts);
+  if (zonedMs === undefined) {
+    zonedMs = toZonedTime(date, CAMPUS_TIME_ZONE).getTime();
+    if (zonedTimeCache.size > 64) zonedTimeCache.clear();
+    zonedTimeCache.set(ts, zonedMs);
+  }
+  return new Date(zonedMs);
+}
+
+function cachedDateKey(date) {
+  const ts = date.getTime();
+  if (Number.isNaN(ts)) return format(date, 'yyyy-MM-dd', { timeZone: CAMPUS_TIME_ZONE });
+  let key = dateKeyCache.get(ts);
+  if (key === undefined) {
+    key = format(date, 'yyyy-MM-dd', { timeZone: CAMPUS_TIME_ZONE });
+    if (dateKeyCache.size > 64) dateKeyCache.clear();
+    dateKeyCache.set(ts, key);
+  }
+  return key;
+}
+
+function setDecimalHours(targetDate, baseMs, decimalHours) {
+  const decimal = parseFloat(decimalHours);
+  const hours = Math.floor(decimal);
+  const minutes = Math.round((decimal - hours) * 60);
+  targetDate.setTime(baseMs);
+  targetDate.setHours(hours, minutes, 0, 0);
+  return targetDate;
+}
+
 // Fixed-date holidays (MM-dd, year-agnostic)
 const FIXED_HOLIDAYS = [
   '01-01', // New Year's Day
@@ -152,10 +193,7 @@ export function getSupplementalAvailableBlocks(room, dateToCheck) {
 function getSupplementalNextAvailableInfo(room, currentDateTime = null) {
   if (!isSupplementalRoom(room)) return null;
 
-  const timeZone = 'America/New_York';
-  const now = currentDateTime
-    ? toZonedTime(currentDateTime, timeZone)
-    : toZonedTime(new Date(), timeZone);
+  const now = cachedZonedTime(currentDateTime);
   const currentHour = now.getHours() + now.getMinutes() / 60;
   const availableBlocks = getSupplementalAvailableBlocks(room, now);
   const nextBlock = availableBlocks.find((block) => block.start > currentHour);
@@ -186,7 +224,7 @@ export function debugClassroomAvailability(room, selectedStartDateTime, selected
  * Checks if a given date is a university holiday.
  */
 export function isUniversityHoliday(date) {
-  const dateKey = format(date, 'yyyy-MM-dd', { timeZone: 'America/New_York' });
+  const dateKey = cachedDateKey(date);
   const cached = holidayResultCache.get(dateKey);
   if (cached !== undefined) return cached;
   const md = dateKey.slice(5);
@@ -214,11 +252,10 @@ function decimalHoursToDate(date, decimalHours) {
 }
 
 function getDateOperatingContext(currentStartTime, selectedStartDateTime, selectedEndDateTime) {
-  const timeZone = 'America/New_York';
   const currentEndTime = selectedEndDateTime
-    ? toZonedTime(selectedEndDateTime, timeZone)
+    ? cachedZonedTime(selectedEndDateTime)
     : currentStartTime;
-  const dateToCheck = new Date(currentStartTime);
+  const dateToCheck = currentStartTime;
   const dayOfWeek = dateToCheck.getDay();
   const currentHour = currentStartTime.getHours() + currentStartTime.getMinutes() / 60;
   const endHour = currentEndTime.getHours() + currentEndTime.getMinutes() / 60;
@@ -237,27 +274,34 @@ function getDateOperatingContext(currentStartTime, selectedStartDateTime, select
   };
 }
 
+function matchDatePrefix(rawDate, dateString) {
+  if (!rawDate) return false;
+  const s = typeof rawDate === 'string' ? rawDate : String(rawDate);
+  if (s === dateString) return true;
+  const tIdx = s.indexOf('T');
+  return (tIdx === -1 ? s : s.slice(0, tIdx)) === dateString;
+}
+
 export function getBookedBlocks(room, dateToCheck, options = {}) {
+  const rawTimes = room?.availability_times;
+  if (!Array.isArray(rawTimes) || rawTimes.length === 0) return [];
   const { detailsFilter = null } = options;
-  const timeZone = 'America/New_York';
-  const dateString = format(dateToCheck, 'yyyy-MM-dd', { timeZone });
-  const events = (room.availability_times || [])
-    .filter((timeRange) => {
-      const eventDatePart = String(timeRange.date || '').split('T')[0];
-      if (eventDatePart !== dateString || timeRange.status !== 1) {
-        return false;
-      }
-      return typeof detailsFilter === 'function' ? detailsFilter(timeRange) : true;
-    })
-    .map((timeRange) => ({
-      ...timeRange,
-      start: parseFloat(timeRange.time_start),
-      end: parseFloat(timeRange.time_end),
-    }))
-    .filter((timeRange) => Number.isFinite(timeRange.start) && Number.isFinite(timeRange.end))
-    .sort((a, b) => a.start - b.start);
+  const dateString = cachedDateKey(dateToCheck);
+  const events = [];
+  for (let i = 0; i < rawTimes.length; i++) {
+    const timeRange = rawTimes[i];
+    if (timeRange.status !== 1 || !matchDatePrefix(timeRange.date, dateString)) continue;
+    if (typeof detailsFilter === 'function' && !detailsFilter(timeRange)) continue;
+    const start = parseFloat(timeRange.time_start);
+    const end = parseFloat(timeRange.time_end);
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+    events.push({ ...timeRange, start, end });
+  }
 
   if (events.length === 0) return [];
+  if (events.length > 1) {
+    events.sort((a, b) => a.start - b.start);
+  }
 
   const merged = [];
   for (const event of events) {
@@ -280,16 +324,20 @@ export function getSupplementalReservationBlocks(room, dateToCheck) {
 }
 
 function getLibCalAvailableBlocks(room, dateToCheck) {
-  const dateString = format(dateToCheck, 'yyyy-MM-dd', { timeZone: 'America/New_York' });
-  return (room?.libcal?.available_blocks || [])
-    .filter((block) => String(block.date || '').split('T')[0] === dateString)
-    .map((block) => ({
-      ...block,
-      time_start: Number(block.time_start),
-      time_end: Number(block.time_end),
-    }))
-    .filter((block) => Number.isFinite(block.time_start) && Number.isFinite(block.time_end))
-    .sort((a, b) => a.time_start - b.time_start);
+  const rawBlocks = room?.libcal?.available_blocks;
+  if (!Array.isArray(rawBlocks) || rawBlocks.length === 0) return [];
+  const dateString = cachedDateKey(dateToCheck);
+  const blocks = [];
+  for (let i = 0; i < rawBlocks.length; i++) {
+    const block = rawBlocks[i];
+    if (!matchDatePrefix(block.date, dateString)) continue;
+    const time_start = Number(block.time_start);
+    const time_end = Number(block.time_end);
+    if (!Number.isFinite(time_start) || !Number.isFinite(time_end)) continue;
+    blocks.push({ ...block, time_start, time_end });
+  }
+  if (blocks.length > 1) blocks.sort((a, b) => a.time_start - b.time_start);
+  return blocks;
 }
 
 function normalizeLibCalRange(startHour, endHour) {
@@ -310,10 +358,7 @@ function normalizeLibCalHour(currentHour, startHour) {
 }
 
 function getLibCalCurrentBlock(room, currentDateTime) {
-  const timeZone = 'America/New_York';
-  const currentTime = currentDateTime
-    ? toZonedTime(currentDateTime, timeZone)
-    : toZonedTime(new Date(), timeZone);
+  const currentTime = cachedZonedTime(currentDateTime);
   const currentHour = currentTime.getHours() + currentTime.getMinutes() / 60;
   const blocks = getLibCalAvailableBlocks(room, currentTime);
   return (
@@ -329,10 +374,7 @@ function getLibCalCurrentBlock(room, currentDateTime) {
 export function getLibCalNextAvailableInfo(room, currentDateTime = null) {
   if (!isLibCalRoom(room)) return null;
 
-  const timeZone = 'America/New_York';
-  const now = currentDateTime
-    ? toZonedTime(currentDateTime, timeZone)
-    : toZonedTime(new Date(), timeZone);
+  const now = cachedZonedTime(currentDateTime);
   const currentHour = now.getHours() + now.getMinutes() / 60;
   const nextBlock = getLibCalAvailableBlocks(room, now).find((block) => {
     const range = normalizeLibCalRange(block.time_start, block.time_end);
@@ -354,12 +396,10 @@ export function getOpeningSoonInfo(
   room,
   currentDateTime = null,
   thresholdMinutes = OPENING_SOON_MINUTES,
-  minimumOpenMinutes = MIN_USEFUL_OPEN_WINDOW_MINUTES
+  minimumOpenMinutes = MIN_USEFUL_OPEN_WINDOW_MINUTES,
+  precomputedBlocks = null
 ) {
-  const timeZone = 'America/New_York';
-  const now = currentDateTime
-    ? toZonedTime(currentDateTime, timeZone)
-    : toZonedTime(new Date(), timeZone);
+  const now = cachedZonedTime(currentDateTime);
 
   if (isLibCalRoom(room)) {
     const nextBlock = getLibCalNextAvailableInfo(room, now);
@@ -397,7 +437,7 @@ export function getOpeningSoonInfo(
 
   const currentHour = now.getHours() + now.getMinutes() / 60;
   if (currentHour < OPERATING_START_HOUR || currentHour >= OPERATING_END_HOUR) return null;
-  const blocks = getBookedBlocks(room, now);
+  const blocks = precomputedBlocks ?? getBookedBlocks(room, now);
   const currentBlock = blocks.find((block) => currentHour >= block.start && currentHour < block.end);
 
   if (!currentBlock || currentBlock.end >= OPERATING_END_HOUR) return null;
@@ -416,26 +456,17 @@ export function getOpeningSoonInfo(
   };
 }
 
-/**
- * Enhanced classroom availability checker with optional debugging
- * @param {any} room
- * @param {Date | null} [selectedStartDateTime]
- * @param {Date | null} [selectedEndDateTime]
- * @param {boolean} [debug]
- */
-export function getClassroomAvailability(
+function evaluateClassroomAvailability(
   room,
   selectedStartDateTime = null,
   selectedEndDateTime = null,
-  debug = false
+  debug = false,
+  meta = null
 ) {
-  const timeZone = 'America/New_York';
   const debugInfo = debug ? { steps: [], events: [] } : null;
 
   // Get current times
-  const currentStartTime = selectedStartDateTime
-    ? toZonedTime(selectedStartDateTime, timeZone)
-    : toZonedTime(new Date(), timeZone);
+  const currentStartTime = cachedZonedTime(selectedStartDateTime);
 
   // When checking current availability, we only need to check the current moment
   const {
@@ -446,6 +477,8 @@ export function getClassroomAvailability(
     endHour,
     hasRange,
   } = getDateOperatingContext(currentStartTime, selectedStartDateTime, selectedEndDateTime);
+
+  if (meta) meta.now = currentStartTime;
 
   if (debug) {
     debugInfo.steps.push({
@@ -498,11 +531,13 @@ export function getClassroomAvailability(
     }
 
     if (currentBlock) {
+      if (meta) meta.libCalCurrentBlock = currentBlock;
       return debug ? { status: 'Available', reason: 'Inside Bookable Block', debug: debugInfo } : 'Available';
     }
 
     const openingSoon = getOpeningSoonInfo(room, currentStartTime);
     if (openingSoon) {
+      if (meta) meta.openingSoonInfo = openingSoon;
       return debug ? { status: 'Opening Soon', reason: 'Next Bookable Block Starts Soon', debug: debugInfo } : 'Opening Soon';
     }
 
@@ -565,11 +600,13 @@ export function getClassroomAvailability(
     );
 
     if (currentBlock) {
+      if (meta) meta.supplementalCurrentBlock = currentBlock;
       return debug ? { status: 'Available', reason: 'Inside Supplemental Open Block', debug: debugInfo } : 'Available';
     }
 
     const openingSoon = getOpeningSoonInfo(room, currentStartTime);
     if (openingSoon) {
+      if (meta) meta.openingSoonInfo = openingSoon;
       return debug ? { status: 'Opening Soon', reason: 'Supplemental Space Opens Soon', debug: debugInfo } : 'Opening Soon';
     }
 
@@ -595,8 +632,8 @@ export function getClassroomAvailability(
 
   // Check operating hours
   if (hasRange) {
-    const startDateStr = format(currentStartTime, 'yyyy-MM-dd', { timeZone });
-    const endDateStr = format(currentEndTime, 'yyyy-MM-dd', { timeZone });
+    const startDateStr = cachedDateKey(currentStartTime);
+    const endDateStr = cachedDateKey(currentEndTime);
     if (startDateStr !== endDateStr) {
       return debug ? { status: 'Closed', reason: 'Outside Operating Hours' } : 'Closed';
     }
@@ -614,15 +651,63 @@ export function getClassroomAvailability(
   }
 
   // Check if availability data exists
-  if (!room.availability_times || !Array.isArray(room.availability_times)) {
+  const rawTimes = room.availability_times;
+  if (!rawTimes || !Array.isArray(rawTimes)) {
     return debug ? { status: 'Available', reason: 'No Schedule Data' } : 'Available';
+  }
+
+  if (rawTimes.length === 0) {
+    return debug ? { status: 'Available', reason: 'No Events Today' } : 'Available';
+  }
+
+  const dateString = cachedDateKey(dateToCheck);
+  const startBaseMs = currentStartTime.getTime();
+  const hasRangeCheck = Boolean(selectedStartDateTime && selectedEndDateTime);
+
+  if (!debug) {
+    let hasTodayEvents = false;
+    let hasOverlap = false;
+    for (let i = 0; i < rawTimes.length; i++) {
+      const timeRange = rawTimes[i];
+      if (timeRange.status !== 1 || !matchDatePrefix(timeRange.date, dateString)) continue;
+      const startDec = parseFloat(timeRange.time_start);
+      const endDec = parseFloat(timeRange.time_end);
+      if (!Number.isFinite(startDec) || !Number.isFinite(endDec)) continue;
+      hasTodayEvents = true;
+      const eventStart = setDecimalHours(_scratchStart, startBaseMs, startDec);
+      const eventEnd = setDecimalHours(_scratchEnd, startBaseMs, endDec);
+      const overlaps = hasRangeCheck
+        ? !(currentEndTime <= eventStart || currentStartTime >= eventEnd)
+        : currentStartTime >= eventStart && currentStartTime < eventEnd;
+      if (overlaps) {
+        hasOverlap = true;
+        break;
+      }
+    }
+
+    if (!hasTodayEvents || !hasOverlap) {
+      return 'Available';
+    }
+
+    // Treat "start provided, end omitted" as a point-in-time availability check.
+    // The sidebar uses that shape in Now mode so room rows stay aligned with the
+    // map's building-level Opening Soon logic.
+    if (!selectedEndDateTime) {
+      const openingSoon = getOpeningSoonInfo(room, currentStartTime);
+      if (openingSoon) {
+        if (meta) meta.openingSoonInfo = openingSoon;
+        return 'Opening Soon';
+      }
+    }
+
+    return 'Unavailable';
   }
 
   // Get events for the date and with status:1
   const todayAvailability = getBookedBlocks(room, dateToCheck).flatMap((block) => block.events);
 
   if (todayAvailability.length === 0) {
-    return debug ? { status: 'Available', reason: 'No Events Today' } : 'Available';
+    return { status: 'Available', reason: 'No Events Today' };
   }
 
   // Check for overlapping events
@@ -642,38 +727,40 @@ export function getClassroomAvailability(
     }
   });
 
-  if (debug) {
-    debugInfo.steps.push({
-      step: 'Events',
-      totalEvents: todayAvailability.length,
-      overlappingEvents: overlappingEvents.length
-    });
+  debugInfo.steps.push({
+    step: 'Events',
+    totalEvents: todayAvailability.length,
+    overlappingEvents: overlappingEvents.length
+  });
 
-    debugInfo.events = overlappingEvents.map((event) => ({
-      event: event.event_name,
-      eventTime: `${event.time_start} - ${event.time_end}`,
-      currentTime: currentHour,
-      overlaps: true
-    }));
+  debugInfo.events = overlappingEvents.map((event) => ({
+    event: event.event_name,
+    eventTime: `${event.time_start} - ${event.time_end}`,
+    currentTime: currentHour,
+    overlaps: true
+  }));
 
-    return {
-      status: overlappingEvents.length === 0 ? 'Available' : 'Unavailable',
-      reason: overlappingEvents.length === 0 ? 'No Conflicts' : 'Conflicting Events',
-      debug: debugInfo
-    };
-  }
+  return {
+    status: overlappingEvents.length === 0 ? 'Available' : 'Unavailable',
+    reason: overlappingEvents.length === 0 ? 'No Conflicts' : 'Conflicting Events',
+    debug: debugInfo
+  };
+}
 
-  if (overlappingEvents.length === 0) return 'Available';
-
-  // Treat "start provided, end omitted" as a point-in-time availability check.
-  // The sidebar uses that shape in Now mode so room rows stay aligned with the
-  // map's building-level Opening Soon logic.
-  if (!selectedEndDateTime) {
-    const openingSoon = getOpeningSoonInfo(room, currentStartTime);
-    if (openingSoon) return 'Opening Soon';
-  }
-
-  return 'Unavailable';
+/**
+ * Enhanced classroom availability checker with optional debugging
+ * @param {any} room
+ * @param {Date | null} [selectedStartDateTime]
+ * @param {Date | null} [selectedEndDateTime]
+ * @param {boolean} [debug]
+ */
+export function getClassroomAvailability(
+  room,
+  selectedStartDateTime = null,
+  selectedEndDateTime = null,
+  debug = false
+) {
+  return evaluateClassroomAvailability(room, selectedStartDateTime, selectedEndDateTime, debug, null);
 }
 
 /**
@@ -712,19 +799,17 @@ export function getRoomRenderState(
   room,
   { startTime = null, endTime = null, isNow = false, durationFilter = 0 } = {}
 ) {
-  const rawStatus = getClassroomAvailability(room, startTime, endTime);
+  const meta = { now: null, openingSoonInfo: null, libCalCurrentBlock: null, supplementalCurrentBlock: null };
+  const rawStatus = evaluateClassroomAvailability(room, startTime, endTime, false, meta);
   let availableHours = 0;
   let availableEndDecimal = null;
 
   if (isNow && rawStatus === 'Available') {
-    const timeZone = 'America/New_York';
-    const now = startTime
-      ? toZonedTime(startTime, timeZone)
-      : toZonedTime(new Date(), timeZone);
+    const now = meta.now ?? cachedZonedTime(startTime);
     const currentHour = now.getHours() + now.getMinutes() / 60;
 
     if (isLibCalRoom(room)) {
-      const currentBlock = getLibCalCurrentBlock(room, now);
+      const currentBlock = meta.libCalCurrentBlock ?? getLibCalCurrentBlock(room, now);
       if (currentBlock) {
         const range = normalizeLibCalRange(currentBlock.time_start, currentBlock.time_end);
         if (range) {
@@ -734,7 +819,7 @@ export function getRoomRenderState(
         }
       }
     } else if (isSupplementalRoom(room)) {
-      const currentBlock = getSupplementalAvailableBlocks(room, now).find(
+      const currentBlock = meta.supplementalCurrentBlock ?? getSupplementalAvailableBlocks(room, now).find(
         (block) => currentHour >= block.start && currentHour < block.end
       );
       if (currentBlock) {
@@ -742,12 +827,12 @@ export function getRoomRenderState(
         availableEndDecimal = currentBlock.end;
       }
     } else {
-      const dateString = format(now, 'yyyy-MM-dd', { timeZone });
+      const dateString = cachedDateKey(now);
       let earliestNextStart = OPERATING_END_HOUR;
-      for (const ev of room.availability_times || []) {
-        if (ev.status !== 1) continue;
-        const eventDatePart = String(ev.date || '').split('T')[0];
-        if (eventDatePart !== dateString) continue;
+      const rawTimes = room.availability_times || [];
+      for (let i = 0; i < rawTimes.length; i++) {
+        const ev = rawTimes[i];
+        if (ev.status !== 1 || !matchDatePrefix(ev.date, dateString)) continue;
         const startDecimal = parseFloat(ev.time_start);
         if (Number.isFinite(startDecimal) && startDecimal > currentHour && startDecimal < earliestNextStart) {
           earliestNextStart = startDecimal;
@@ -760,7 +845,7 @@ export function getRoomRenderState(
 
   const openingSoonInfo =
     isNow && rawStatus === 'Opening Soon'
-      ? getOpeningSoonInfo(room, startTime)
+      ? (meta.openingSoonInfo ?? getOpeningSoonInfo(room, startTime))
       : null;
   const libcalLaterInfo =
     isNow && room?.source === 'libcal' && rawStatus === 'Unavailable'
@@ -856,10 +941,7 @@ export function getBuildingRenderState(
  * @param {Date | null} [currentDateTime]
  */
 export function getAvailableUntil(room, currentDateTime = null) {
-  const timeZone = 'America/New_York';
-  const now = currentDateTime
-    ? toZonedTime(currentDateTime, timeZone)
-    : toZonedTime(new Date(), timeZone);
+  const now = cachedZonedTime(currentDateTime);
 
   if (isLibCalRoom(room)) {
     const currentBlock = getLibCalCurrentBlock(room, currentDateTime);
@@ -879,23 +961,21 @@ export function getAvailableUntil(room, currentDateTime = null) {
   if (status !== 'Available') return null;
 
   const currentHour = now.getHours() + now.getMinutes() / 60;
-  const dateString = format(now, 'yyyy-MM-dd', { timeZone });
+  const dateString = cachedDateKey(now);
 
-  // Get today's events sorted by start time
-  const todayEvents = (room.availability_times || [])
-    .filter((t) => t.date.split('T')[0] === dateString && t.status === 1)
-    .sort((a, b) => parseFloat(a.time_start) - parseFloat(b.time_start));
-
-  // Find the next event that starts after the current time
-  for (const ev of todayEvents) {
+  // Find the earliest event starting after the current time (capped at closing)
+  let earliestNextStart = OPERATING_END_HOUR;
+  const rawTimes = room.availability_times || [];
+  for (let i = 0; i < rawTimes.length; i++) {
+    const ev = rawTimes[i];
+    if (ev.status !== 1 || !matchDatePrefix(ev.date, dateString)) continue;
     const startDecimal = parseFloat(ev.time_start);
-    if (startDecimal > currentHour) {
-      return formatDecimalHour(Math.min(startDecimal, OPERATING_END_HOUR));
+    if (Number.isFinite(startDecimal) && startDecimal > currentHour && startDecimal < earliestNextStart) {
+      earliestNextStart = startDecimal;
     }
   }
 
-  // No more events — available until closing
-  return formatDecimalHour(OPERATING_END_HOUR);
+  return formatDecimalHour(earliestNextStart);
 }
 
 /**
@@ -907,10 +987,7 @@ export function getAvailableUntil(room, currentDateTime = null) {
  * @param {Date | null} [currentDateTime]
  */
 export function getAvailableForHours(room, currentDateTime = null) {
-  const timeZone = 'America/New_York';
-  const now = currentDateTime
-    ? toZonedTime(currentDateTime, timeZone)
-    : toZonedTime(new Date(), timeZone);
+  const now = cachedZonedTime(currentDateTime);
 
   if (isLibCalRoom(room)) {
     const currentBlock = getLibCalCurrentBlock(room, currentDateTime);
@@ -935,20 +1012,20 @@ export function getAvailableForHours(room, currentDateTime = null) {
   if (status !== 'Available') return 0;
 
   const currentHour = now.getHours() + now.getMinutes() / 60;
-  const dateString = format(now, 'yyyy-MM-dd', { timeZone });
+  const dateString = cachedDateKey(now);
 
-  const todayEvents = (room.availability_times || [])
-    .filter((t) => t.date.split('T')[0] === dateString && t.status === 1)
-    .sort((a, b) => parseFloat(a.time_start) - parseFloat(b.time_start));
-
-  for (const ev of todayEvents) {
+  let earliestNextStart = OPERATING_END_HOUR;
+  const rawTimes = room.availability_times || [];
+  for (let i = 0; i < rawTimes.length; i++) {
+    const ev = rawTimes[i];
+    if (ev.status !== 1 || !matchDatePrefix(ev.date, dateString)) continue;
     const startDecimal = parseFloat(ev.time_start);
-    if (startDecimal > currentHour) {
-      return Math.min(startDecimal, OPERATING_END_HOUR) - currentHour;
+    if (Number.isFinite(startDecimal) && startDecimal > currentHour && startDecimal < earliestNextStart) {
+      earliestNextStart = startDecimal;
     }
   }
 
-  return OPERATING_END_HOUR - currentHour;
+  return Math.max(0, earliestNextStart - currentHour);
 }
 
 /**
@@ -957,7 +1034,15 @@ export function getAvailableForHours(room, currentDateTime = null) {
 function formatDecimalHour(decimal) {
   const hours = Math.floor(decimal);
   const minutes = Math.round((decimal - hours) * 60);
-  const date = new Date();
-  date.setHours(hours, minutes, 0, 0);
-  return format(date, 'h:mm a', { timeZone: 'America/New_York' });
+  const totalMinutes = hours * 60 + minutes;
+  let label = decimalHourLabelCache.get(totalMinutes);
+  if (label !== undefined) return label;
+  const wrappedHours = ((Math.floor(totalMinutes / 60) % 24) + 24) % 24;
+  const wrappedMinutes = ((totalMinutes % 60) + 60) % 60;
+  const period = wrappedHours >= 12 ? 'PM' : 'AM';
+  const h12 = wrappedHours % 12 || 12;
+  label = `${h12}:${String(wrappedMinutes).padStart(2, '0')} ${period}`;
+  if (decimalHourLabelCache.size > 256) decimalHourLabelCache.clear();
+  decimalHourLabelCache.set(totalMinutes, label);
+  return label;
 }

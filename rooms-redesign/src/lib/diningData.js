@@ -1,4 +1,3 @@
-import { format } from 'date-fns';
 import { toZonedTime } from 'date-fns-tz';
 
 const DINING_ENDPOINT = '/.netlify/functions/dining-status';
@@ -112,10 +111,19 @@ function getMinutesIntoDay(date) {
   return date.getHours() * 60 + date.getMinutes();
 }
 
+const minuteLabelCache = new Map();
+
 function formatMinutes(minutes) {
-  const date = new Date();
-  date.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
-  return format(date, 'h:mm a');
+  let label = minuteLabelCache.get(minutes);
+  if (label !== undefined) return label;
+  const wrappedHours = ((Math.floor(minutes / 60) % 24) + 24) % 24;
+  const wrappedMinutes = ((minutes % 60) + 60) % 60;
+  const period = wrappedHours >= 12 ? 'PM' : 'AM';
+  const h12 = wrappedHours % 12 || 12;
+  label = `${h12}:${String(wrappedMinutes).padStart(2, '0')} ${period}`;
+  if (minuteLabelCache.size > 256) minuteLabelCache.clear();
+  minuteLabelCache.set(minutes, label);
+  return label;
 }
 
 function getMealWindowMapForHall(hall, date) {

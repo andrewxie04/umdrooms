@@ -5,7 +5,7 @@ import { prefetchIribeInterior } from '@/components/interior/prefetch';
 // scroll elevation, crisp summary pills & status hierarchy, guarded Escape
 // shortcut, and the building's full room list, available-first.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ChevronLeft, Footprints, MapPin, Navigation, RefreshCw, Star } from 'lucide-react';
 import { APPLE_SPRING_QUICK } from '@/lib/motion';
@@ -30,7 +30,7 @@ import {
   roomSelectionId,
 } from './utils';
 
-export function BuildingDetail() {
+export const BuildingDetail = memo(function BuildingDetail() {
   const buildings = useCampusStore((s) => s.buildings);
   const selected = useCampusStore((s) => s.selected);
   const clearSelection = useCampusStore((s) => s.clearSelection);
@@ -137,7 +137,10 @@ export function BuildingDetail() {
       return a.name.localeCompare(b.name);
     });
   }, [resolved]);
-  const availableRooms = sortedRooms.filter((room) => room.status === 'available');
+  const availableRooms = useMemo(
+    () => sortedRooms.filter((room) => room.status === 'available'),
+    [sortedRooms],
+  );
   const canFilterAvailable = selectedRoomId == null && viewMode !== 'all' &&
     sortedRooms.length >= 12 && availableRooms.length > 0 && availableRooms.length < sortedRooms.length;
   const onlyAvailable = canFilterAvailable && availabilityFilter.key === availabilityFilterKey && availabilityFilter.enabled;
@@ -145,8 +148,12 @@ export function BuildingDetail() {
 
   const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
   const handleToggleRoomExpand = useCallback(
-    (roomId: string) => setRoomExpansion(expansionKey, expandedRoomId === roomId ? null : roomId),
-    [setRoomExpansion, expansionKey, expandedRoomId]
+    (roomId: string) => {
+      const current = useCampusStore.getState().roomExpansion;
+      const currentExpanded = current.key === expansionKey ? current.roomId : selectedRoomId;
+      setRoomExpansion(expansionKey, currentExpanded === roomId ? null : roomId);
+    },
+    [setRoomExpansion, expansionKey, selectedRoomId]
   );
   const handleToggleRoomFavorite = useCallback(
     (roomId: string) => {
@@ -181,7 +188,7 @@ export function BuildingDetail() {
 
   const { building, room: selectedRoom } = resolved;
   const favKey = buildingFavKey(building.code);
-  const isFavorite = favorites.includes(favKey);
+  const isFavorite = favoriteSet.has(favKey);
   const completeRoomCount = !['library', 'both'].includes(building.dataIssueSource ?? '');
   const summary = viewMode === 'all' && completeRoomCount
     ? `${building.totalRooms} room${building.totalRooms === 1 ? '' : 's'}`
@@ -388,7 +395,7 @@ export function BuildingDetail() {
       </div>
     </div>
   );
-}
+});
 
 function BackRow({ onBack }: { onBack: () => void }) {
   return (

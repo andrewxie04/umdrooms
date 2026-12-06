@@ -74,8 +74,18 @@ export function roomSelectionId(buildingCode: string, roomId: string): string {
 // Search normalization (ported from legacy sidebarUtils.js)
 // ---------------------------------------------------------------------------
 
+const NORMALIZE_CACHE_LIMIT = 1500;
+const normalizeCache = new Map<string, string>();
+const NORMALIZE_PLACE_CACHE_LIMIT = 1000;
+const normalizePlaceCache = new Map<string, string>();
+
 export function normalizeSearchText(value: unknown): string {
-  return String(value || '')
+  if (value == null || value === '') return '';
+  const raw = String(value);
+  if (!raw) return '';
+  const cached = normalizeCache.get(raw);
+  if (cached !== undefined) return cached;
+  const normalized = raw
     .toLowerCase()
     .replace(/&/g, ' and ')
     .replace(/[^a-z0-9]+/g, ' ')
@@ -89,18 +99,88 @@ export function normalizeSearchText(value: unknown): string {
       return word;
     })
     .join(' ');
+  if (normalizeCache.size >= NORMALIZE_CACHE_LIMIT) normalizeCache.clear();
+  normalizeCache.set(raw, normalized);
+  return normalized;
 }
 
 /** Campus map labels often say “Parking Garage” while the parking feed says
  * “Garage”. Treat those names as the same place for matching and deduping. */
 export function normalizePlaceName(value: unknown): string {
-  return normalizeSearchText(value).replace(/\bparking garage\b/g, 'garage');
+  if (value == null || value === '') return '';
+  const raw = String(value);
+  if (!raw) return '';
+  const cached = normalizePlaceCache.get(raw);
+  if (cached !== undefined) return cached;
+  const normalized = normalizeSearchText(raw).replace(/\bparking garage\b/g, 'garage');
+  if (normalizePlaceCache.size >= NORMALIZE_PLACE_CACHE_LIMIT) normalizePlaceCache.clear();
+  normalizePlaceCache.set(raw, normalized);
+  return normalized;
 }
 
 export function placeMatchesSearch(name: string, query: string): boolean {
   const normalized = normalizeSearchText(query);
   return normalizeSearchText(name).includes(normalized) ||
     normalizePlaceName(name).includes(normalizePlaceName(query));
+}
+
+const RESIDENCE_ID_SET = new Set(RESIDENCE_HALLS.map((hall) => hall.id));
+const RESIDENCE_NORMALIZED_NAMES = RESIDENCE_HALLS.map((hall) => normalizePlaceName(hall.name));
+
+interface IndexedMapBuilding {
+  place: MapBuildingPlace;
+  normPlaceName: string;
+  normName: string;
+  normCode: string | null;
+  upperCode: string | null;
+}
+
+let indexedMapBuildingsCache: IndexedMapBuilding[] | null = null;
+function getIndexedMapBuildings(): IndexedMapBuilding[] {
+  if (indexedMapBuildingsCache) return indexedMapBuildingsCache;
+  indexedMapBuildingsCache = MAP_BUILDINGS
+    .filter((place) => !RESIDENCE_ID_SET.has(place.id))
+    .map((place) => ({
+      place,
+      normPlaceName: normalizePlaceName(place.name),
+      normName: normalizeSearchText(place.name),
+      normCode: place.code ? normalizeSearchText(place.code) : null,
+      upperCode: place.code ? place.code.toUpperCase() : null,
+    }));
+  return indexedMapBuildingsCache;
+}
+
+let lastKnownInputs: {
+  buildings: BuildingEntry[];
+  dining: DiningHall[];
+  parking: ParkingLot[];
+  codes: Set<string>;
+  names: Set<string>;
+} | null = null;
+
+function getKnownPlaceSets(
+  buildings: BuildingEntry[],
+  dining: DiningHall[],
+  parking: ParkingLot[],
+): { codes: Set<string>; names: Set<string> } {
+  if (
+    lastKnownInputs &&
+    lastKnownInputs.buildings === buildings &&
+    lastKnownInputs.dining === dining &&
+    lastKnownInputs.parking === parking
+  ) {
+    return lastKnownInputs;
+  }
+  const codes = new Set<string>();
+  const names = new Set<string>(RESIDENCE_NORMALIZED_NAMES);
+  for (const b of buildings) {
+    codes.add(b.code.toUpperCase());
+    names.add(normalizePlaceName(b.name));
+  }
+  for (const d of dining) names.add(normalizePlaceName(d.name));
+  for (const p of parking) names.add(normalizePlaceName(p.name));
+  lastKnownInputs = { buildings, dining, parking, codes, names };
+  return lastKnownInputs;
 }
 
 /** Search the full named 3D map without duplicating room, residence, dining
@@ -113,28 +193,31 @@ export function searchMapBuildings(
 ): MapBuildingPlace[] {
   const normalized = normalizeSearchText(query);
   if (!normalized) return [];
-  const knownCodes = new Set(buildings.map((building) => building.code.toUpperCase()));
-  const knownNames = new Set([...buildings, ...dining, ...parking, ...RESIDENCE_HALLS]
-    .map((place) => normalizePlaceName(place.name)));
-  const residenceIds = new Set(RESIDENCE_HALLS.map((hall) => hall.id));
+  const normalizedPlaceQuery = normalizePlaceName(normalized);
+  const { codes: knownCodes, names: knownNames } = getKnownPlaceSets(buildings, dining, parking);
   const seenNames = new Set<string>();
-  return MAP_BUILDINGS.filter((place) => {
-    const name = normalizePlaceName(place.name);
-    if (residenceIds.has(place.id) ||
-        (place.code && knownCodes.has(place.code.toUpperCase())) ||
-        knownNames.has(name) || seenNames.has(name)) return false;
-    const matches = placeMatchesSearch(place.name, normalized) ||
-      Boolean(place.code && normalizeSearchText(place.code).includes(normalized));
-    if (matches) seenNames.add(name);
-    return matches;
-  }).sort((a, b) => {
-    const nameA = normalizeSearchText(a.name), nameB = normalizeSearchText(b.name);
-    const rank = (name: string, code: string | undefined) =>
-      name === normalized || normalizeSearchText(code) === normalized ? 0 :
-        name.endsWith(` ${normalized}`) ? 1 :
-          name.startsWith(`${normalized} `) ? 2 : 3;
-    return rank(nameA, a.code) - rank(nameB, b.code) || a.name.localeCompare(b.name);
-  });
+  const matches: IndexedMapBuilding[] = [];
+  for (const item of getIndexedMapBuildings()) {
+    if ((item.upperCode && knownCodes.has(item.upperCode)) ||
+        knownNames.has(item.normPlaceName) ||
+        seenNames.has(item.normPlaceName)) {
+      continue;
+    }
+    const matched = item.normName.includes(normalized) ||
+      item.normPlaceName.includes(normalizedPlaceQuery) ||
+      Boolean(item.normCode && item.normCode.includes(normalized));
+    if (matched) {
+      seenNames.add(item.normPlaceName);
+      matches.push(item);
+    }
+  }
+  const rank = (item: IndexedMapBuilding) =>
+    item.normName === normalized || item.normCode === normalized ? 0 :
+      item.normName.endsWith(` ${normalized}`) ? 1 :
+        item.normName.startsWith(`${normalized} `) ? 2 : 3;
+  return matches
+    .sort((a, b) => rank(a) - rank(b) || a.place.name.localeCompare(b.place.name))
+    .map((item) => item.place);
 }
 
 const roomSearchHaystackCache = new WeakMap<RoomEntry, string>();
@@ -167,6 +250,26 @@ export interface RoomMatch {
   matchedEventName: string | null;
 }
 
+export function matchesDateKey(dateValue: unknown, dateKey: string): boolean {
+  if (!dateValue) return false;
+  const raw = typeof dateValue === 'string' ? dateValue : String(dateValue);
+  const tIdx = raw.indexOf('T');
+  if (tIdx === -1) return raw === dateKey;
+  return tIdx === dateKey.length && raw.startsWith(dateKey);
+}
+
+function containsWholeWord(haystack: string, word: string): boolean {
+  let idx = haystack.indexOf(word);
+  while (idx !== -1) {
+    const beforeOk = idx === 0 || haystack.charCodeAt(idx - 1) === 32;
+    const end = idx + word.length;
+    const afterOk = end === haystack.length || haystack.charCodeAt(end) === 32;
+    if (beforeOk && afterOk) return true;
+    idx = haystack.indexOf(word, idx + 1);
+  }
+  return false;
+}
+
 /** Room match: room name/type haystack, or class/event names for the active day. */
 export function matchRoom(
   room: RoomEntry,
@@ -183,14 +286,14 @@ export function matchRoom(
   const events = Array.isArray(room.events) ? room.events : [];
   const numericQuery = /^\d{3,}$/.test(normalizedQuery);
   for (const timeRange of events) {
-    const eventDatePart = String(timeRange?.date || '').split('T')[0];
-    if (eventDatePart !== activeDateKey) continue;
+    if (!matchesDateKey(timeRange?.date, activeDateKey)) continue;
     const eventName = String(timeRange?.event_name || '');
+    if (!eventName) continue;
     const normalizedEventName = normalizeSearchText(eventName);
     const eventMatches = numericQuery
-      ? normalizedEventName.split(' ').includes(normalizedQuery)
+      ? containsWholeWord(normalizedEventName, normalizedQuery)
       : normalizedEventName.includes(normalizedQuery);
-    if (eventName && eventMatches) {
+    if (eventMatches) {
       return { room, building, matchedEventName: eventName };
     }
   }
@@ -265,16 +368,17 @@ export function getNavigationUrl(lat: number, lng: number): string {
 // ---------------------------------------------------------------------------
 
 const CAMPUS_TZ = 'America/New_York';
+const CAMPUS_TIME_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  timeZone: CAMPUS_TZ,
+  hour: 'numeric',
+  minute: 'numeric',
+  hour12: false,
+});
 
 /** Decimal hour (e.g. 13.5 for 1:30 PM) of `date` in the campus timezone. */
 export function getCampusDecimalHour(date: Date): number {
   try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: CAMPUS_TZ,
-      hour: 'numeric',
-      minute: 'numeric',
-      hour12: false,
-    }).formatToParts(date);
+    const parts = CAMPUS_TIME_FORMATTER.formatToParts(date);
     let hour = 0;
     let minute = 0;
     for (const part of parts) {
@@ -298,11 +402,13 @@ export function formatHourTick(hour: number): string {
 /** Formats a decimal hour (14.5) as '2:30 PM'. */
 export function formatDecimalHourLabel(decimal: number): string {
   const wrapped = ((decimal % 24) + 24) % 24;
-  const hours = Math.floor(wrapped);
-  const minutes = Math.round((wrapped - hours) * 60);
-  const d = new Date();
-  d.setHours(hours, minutes, 0, 0);
-  return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const rawHours = Math.floor(wrapped);
+  const rawMinutes = Math.round((wrapped - rawHours) * 60);
+  const hours24 = (rawHours + Math.floor(rawMinutes / 60)) % 24;
+  const minutes = rawMinutes % 60;
+  const period = hours24 >= 12 ? 'PM' : 'AM';
+  const hours12 = hours24 % 12 || 12;
+  return `${hours12}:${minutes < 10 ? `0${minutes}` : minutes} ${period}`;
 }
 
 // ---------------------------------------------------------------------------

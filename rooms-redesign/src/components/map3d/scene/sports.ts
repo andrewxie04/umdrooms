@@ -50,27 +50,9 @@ export function initSports(scene: THREE.Scene, camera: THREE.Camera, data: Campu
   const color = new THREE.Color();
   const frustum = new THREE.Frustum();
   const matrix = new THREE.Matrix4();
-  const venues = sportsFrames(data, proj).map(frame => {
-    const root = new THREE.Group();
-    root.name = `mini-${frame.sport}`;
-    root.position.set(frame.x, frame.y, frame.z);
-    root.rotation.y = frame.angle;
-    const boxes = new THREE.InstancedMesh(boxGeometry, material, 160);
-    const rounds = new THREE.InstancedMesh(sphereGeometry, material, 32);
-    for (const mesh of [boxes, rounds]) {
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      // Visibility is controlled by the full venue sphere below; initial
-      // instance bounds would become stale when players run across the field.
-      mesh.frustumCulled = false;
-    }
-    root.add(boxes, rounds);
-    scene.add(root);
-    return { frame, root, boxes, rounds,
-      bounds: new THREE.Sphere(new THREE.Vector3(frame.x, frame.y, frame.z), 110) };
-  });
-  let elapsed = 0;
   let bi = 0, ri = 0;
   let boxes: THREE.InstancedMesh, rounds: THREE.InstancedMesh;
+  let writeColors = true;
   const part = (round: boolean, x: number, y: number, z: number,
     sx: number, sy: number, sz: number, tint: number, yaw = 0, tilt = 0) => {
     dummy.position.set(x, y, z);
@@ -80,7 +62,7 @@ export function initSports(scene: THREE.Scene, camera: THREE.Camera, data: Campu
     const mesh = round ? rounds : boxes;
     const index = round ? ri++ : bi++;
     mesh.setMatrixAt(index, dummy.matrix);
-    mesh.setColorAt(index, color.setHex(tint));
+    if (writeColors) mesh.setColorAt(index, color.setHex(tint));
   };
   const player = (id: number, x: number, z: number, yaw: number, team: boolean,
     run = 0, action = 0, kick = 0, helmet = false) => {
@@ -104,6 +86,51 @@ export function initSports(scene: THREE.Scene, camera: THREE.Camera, data: Campu
     part(false, (ax + bx) / 2, 0.03, (az + bz) / 2, 0.16, 0.025,
       Math.hypot(bx - ax, bz - az), WHITE, Math.atan2(bx - ax, bz - az));
   };
+  let elapsed = 0;
+  const venues = sportsFrames(data, proj).map(frame => {
+    const root = new THREE.Group();
+    root.name = `mini-${frame.sport}`;
+    root.position.set(frame.x, frame.y, frame.z);
+    root.rotation.y = frame.angle;
+    boxes = new THREE.InstancedMesh(boxGeometry, material, 160);
+    rounds = new THREE.InstancedMesh(sphereGeometry, material, 32);
+    for (const mesh of [boxes, rounds]) {
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      // Visibility is controlled by the full venue sphere below; initial
+      // instance bounds would become stale when players run across the field.
+      mesh.frustumCulled = false;
+    }
+    // Pre-populate static field markings once per venue instead of rebuilding
+    // their matrices every frame.
+    bi = 0;
+    ri = 0;
+    writeColors = true;
+    if (frame.sport === 'soccer') {
+      // Markings stay inside Ludwig's existing rectangular playing surface.
+      segment(-30, -48, 30, -48); segment(-30, 48, 30, 48);
+      segment(-30, -48, -30, 48); segment(30, -48, 30, 48); segment(-30, 0, 30, 0);
+      for (const z of GOAL_ENDS) {
+        segment(-12, z, -12, z - Math.sign(z) * 14);
+        segment(12, z, 12, z - Math.sign(z) * 14);
+        segment(-12, z - Math.sign(z) * 14, 12, z - Math.sign(z) * 14);
+        part(false, -3.7, 1.4, z, 0.2, 2.8, 0.2, WHITE);
+        part(false, 3.7, 1.4, z, 0.2, 2.8, 0.2, WHITE);
+        part(false, 0, 2.8, z, 7.6, 0.2, 0.2, WHITE);
+      }
+    } else if (frame.sport === 'baseball') {
+      // 90-foot base paths, rotated into the north-facing mapped diamond.
+      const b = 19.4;
+      segment(0, 0, b, -b); segment(b, -b, 0, -2 * b);
+      segment(0, -2 * b, -b, -b); segment(-b, -b, 0, 0);
+      for (const [x, z] of BASES)
+        part(false, x, 0.09, z, 0.8, 0.12, 0.8, WHITE, Math.PI / 4);
+    }
+    const staticBoxCount = bi;
+    root.add(boxes, rounds);
+    scene.add(root);
+    return { frame, root, boxes, rounds, staticBoxCount, colorsReady: false,
+      bounds: new THREE.Sphere(new THREE.Vector3(frame.x, frame.y, frame.z), 110) };
+  });
   return {
     update(dt: number): boolean {
       elapsed += dt;
@@ -117,7 +144,8 @@ export function initSports(scene: THREE.Scene, camera: THREE.Camera, data: Campu
         venue.root.visible = visible;
         if (!visible) continue;
         changed = true;
-        boxes = venue.boxes; rounds = venue.rounds; bi = 0; ri = 0;
+        boxes = venue.boxes; rounds = venue.rounds; bi = venue.staticBoxCount; ri = 0;
+        writeColors = !venue.colorsReady;
         if (venue.frame.sport === 'football') {
           const t = (elapsed % 9) / 9;
           const flight = THREE.MathUtils.clamp((t - 0.2) / 0.32, 0, 1);
@@ -135,17 +163,6 @@ export function initSports(scene: THREE.Scene, camera: THREE.Camera, data: Campu
           const kickT = THREE.MathUtils.clamp((k - 0.12) / 0.65, 0, 1);
           ball(12, ballArc(kickT, 0.4, 2, 13), 21 - 56 * kickT, true);
         } else if (venue.frame.sport === 'soccer') {
-          // Markings stay inside Ludwig's existing rectangular playing surface.
-          segment(-30, -48, 30, -48); segment(-30, 48, 30, 48);
-          segment(-30, -48, -30, 48); segment(30, -48, 30, 48); segment(-30, 0, 30, 0);
-          for (const z of GOAL_ENDS) {
-            segment(-12, z, -12, z - Math.sign(z) * 14);
-            segment(12, z, 12, z - Math.sign(z) * 14);
-            segment(-12, z - Math.sign(z) * 14, 12, z - Math.sign(z) * 14);
-            part(false, -3.7, 1.4, z, 0.2, 2.8, 0.2, WHITE);
-            part(false, 3.7, 1.4, z, 0.2, 2.8, 0.2, WHITE);
-            part(false, 0, 2.8, z, 7.6, 0.2, 0.2, WHITE);
-          }
           const t = (elapsed % 10) / 10;
           const pass = t < 0.45 ? t / 0.45 : (t - 0.45) / 0.55;
           player(6, -13, 10, -0.9, false, 0, 0, t < 0.1 ? Math.sin(t * 10 * Math.PI) : 0);
@@ -157,12 +174,6 @@ export function initSports(scene: THREE.Scene, camera: THREE.Camera, data: Campu
           if (t < 0.45) ball(-13 + 23 * pass, 0.45 + Math.abs(Math.sin(pass * Math.PI * 4)) * 0.2, 9 - 21 * pass);
           else ball(10 * (1 - pass), ballArc(pass, 0.45, 0.5, 1.6), -13 - 33 * pass);
         } else {
-          // 90-foot base paths, rotated into the north-facing mapped diamond.
-          const b = 19.4;
-          segment(0, 0, b, -b); segment(b, -b, 0, -2 * b);
-          segment(0, -2 * b, -b, -b); segment(-b, -b, 0, 0);
-          for (const [x, z] of BASES)
-            part(false, x, 0.09, z, 0.8, 0.12, 0.8, WHITE, Math.PI / 4);
           const t = elapsed % 12;
           player(12, 0, -18.4, Math.PI, true, 0, t < 2 ? Math.sin(t / 2 * Math.PI) : 0);
           player(13, -1.8, 0, Math.PI / 2, false, 0, t > 1.8 && t < 2.5 ? 1 : 0);
@@ -187,8 +198,11 @@ export function initSports(scene: THREE.Scene, camera: THREE.Camera, data: Campu
         }
         boxes.count = bi; rounds.count = ri;
         boxes.instanceMatrix.needsUpdate = rounds.instanceMatrix.needsUpdate = true;
-        if (boxes.instanceColor) boxes.instanceColor.needsUpdate = true;
-        if (rounds.instanceColor) rounds.instanceColor.needsUpdate = true;
+        if (!venue.colorsReady) {
+          venue.colorsReady = true;
+          if (boxes.instanceColor) boxes.instanceColor.needsUpdate = true;
+          if (rounds.instanceColor) rounds.instanceColor.needsUpdate = true;
+        }
       }
       return changed;
     },

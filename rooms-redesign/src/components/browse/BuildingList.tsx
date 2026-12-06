@@ -6,6 +6,7 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Building2, CarFront, ChevronDown, ChevronRight, House, RefreshCw, Star, UtensilsCrossed } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { Skeleton } from '@/components/ui/skeleton';
 import { APPLE_SPRING_GENTLE } from '@/lib/motion';
 import { useCampusStore } from '@/lib/store';
@@ -14,7 +15,7 @@ import { cn } from '@/lib/utils';
 import { playSelectionHaptic, playToggleHaptic } from '@/lib/haptics.js';
 import { useMediaQuery } from '@/components/shell/useMediaQuery';
 import { LANDSCAPE_SIDE_QUERY, SIDE_PANEL_QUERY } from '@/components/shell/layout';
-import type { BuildingEntry } from '@/types/campus';
+import type { BuildingEntry, DiningHall, ParkingLot, Status, ViewMode } from '@/types/campus';
 import {
   STATUS_DOT_CLASS,
   STATUS_LABEL,
@@ -31,9 +32,30 @@ import {
 } from './utils';
 
 const SKELETON_ROWS = 9;
+const EMPTY_DINING: DiningHall[] = [];
+const EMPTY_PARKING: ParkingLot[] = [];
+const CHECKED_TIME_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
+function buildingCountLabel(building: BuildingEntry, viewMode: ViewMode): string {
+  // The classroom inventory already knows its room count before daily
+  // availability finishes. Keep All Rooms useful during that fetch.
+  if (viewMode === 'all' && !['library', 'both'].includes(building.dataIssueSource ?? '')) {
+    return `${building.totalRooms} room${building.totalRooms === 1 ? '' : 's'}`;
+  }
+  const issueLabel = buildingDataIssueLabel(building);
+  if (issueLabel) return issueLabel;
+  return `${building.availableRooms}/${building.totalRooms} available`;
+}
 
 const BuildingRow = memo(function BuildingRow({
-  building,
+  code,
+  name,
+  status,
+  hasDataIssue,
   isFavorite,
   roomCountLabel,
   compact = false,
@@ -41,19 +63,22 @@ const BuildingRow = memo(function BuildingRow({
   onOpen,
   onToggleFavorite,
 }: {
-  building: BuildingEntry;
+  code: string;
+  name: string;
+  status: Status;
+  hasDataIssue: boolean;
   isFavorite: boolean;
   roomCountLabel: string;
   compact?: boolean;
   mobileTouch?: boolean;
-  onOpen: (building: BuildingEntry) => void;
+  onOpen: (code: string) => void;
   onToggleFavorite: (code: string) => void;
 }) {
   // "3/16 available" reads better as a short count plus a meter; other labels
   // (room totals, data issues) stay as written.
   const match = /^(\d+)\/(\d+) available$/.exec(roomCountLabel);
   const counts = match ? { free: Number(match[1]), total: Number(match[2]) } : null;
-  const hideStatusText = counts != null && (building.status === 'available' || building.status === 'unavailable');
+  const hideStatusText = counts != null && (status === 'available' || status === 'unavailable');
   return (
     <div
       className={cn(
@@ -65,8 +90,8 @@ const BuildingRow = memo(function BuildingRow({
     >
       <button
         type="button"
-        onClick={() => onOpen(building)}
-        aria-label={`Open ${building.name}. ${building.dataIssue ? 'Limited data' : STATUS_LABEL[building.status]}. ${roomCountLabel}`}
+        onClick={() => onOpen(code)}
+        aria-label={`Open ${name}. ${hasDataIssue ? 'Limited data' : STATUS_LABEL[status]}. ${roomCountLabel}`}
         className="absolute inset-0 cursor-pointer rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
       />
       <span
@@ -78,7 +103,7 @@ const BuildingRow = memo(function BuildingRow({
         )}
         aria-hidden
       >
-        {building.code.slice(0, 3)}
+        {code.slice(0, 3)}
       </span>
       <span className="pointer-events-none min-w-0 flex-1">
         <span
@@ -89,7 +114,7 @@ const BuildingRow = memo(function BuildingRow({
               : cn('mac-headline', compact && 'font-medium'),
           )}
         >
-          {building.name}
+          {name}
         </span>
         <span
           className={cn(
@@ -97,10 +122,10 @@ const BuildingRow = memo(function BuildingRow({
             mobileTouch ? 'text-[12px] leading-[16px]' : 'mac-subhead',
           )}
         >
-          <span className={cn('size-1.5 shrink-0 rounded-full', STATUS_DOT_CLASS[building.status])} aria-hidden />
+          <span className={cn('size-1.5 shrink-0 rounded-full', STATUS_DOT_CLASS[status])} aria-hidden />
           {!hideStatusText && (
-            <span className={cn('shrink-0 font-medium', !building.dataIssue && STATUS_TEXT_CLASS[building.status])}>
-              {building.dataIssue ? 'Limited data' : STATUS_LABEL[building.status]}
+            <span className={cn('shrink-0 font-medium', !hasDataIssue && STATUS_TEXT_CLASS[status])}>
+              {hasDataIssue ? 'Limited data' : STATUS_LABEL[status]}
             </span>
           )}
           {counts ? (
@@ -109,7 +134,7 @@ const BuildingRow = memo(function BuildingRow({
               <span className="shrink-0 tabular-nums">{counts.free} of {counts.total} free</span>
               {counts.free > 0 && (
                 <span aria-hidden className="ml-0.5 h-[3px] w-10 shrink-0 overflow-hidden rounded-full bg-foreground/[0.08] dark:bg-white/[0.10]">
-                  <span className={cn('block h-full rounded-full', STATUS_DOT_CLASS[building.status])} style={{ width: `${Math.max(8, Math.round((counts.free / Math.max(1, counts.total)) * 100))}%` }} />
+                  <span className={cn('block h-full rounded-full', STATUS_DOT_CLASS[status])} style={{ width: `${Math.max(8, Math.round((counts.free / Math.max(1, counts.total)) * 100))}%` }} />
                 </span>
               )}
             </>
@@ -120,9 +145,9 @@ const BuildingRow = memo(function BuildingRow({
       </span>
       <button
         type="button"
-        aria-label={isFavorite ? `Remove ${building.name} from favorites` : `Add ${building.name} to favorites`}
+        aria-label={isFavorite ? `Remove ${name} from favorites` : `Add ${name} to favorites`}
         aria-pressed={isFavorite}
-        onClick={() => onToggleFavorite(building.code)}
+        onClick={() => onToggleFavorite(code)}
         className={cn(
           'relative z-10 inline-flex shrink-0 items-center justify-center rounded-full transition-[colors,opacity] hover:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
           mobileTouch ? 'size-10' : 'size-9 sm:size-8',
@@ -138,17 +163,19 @@ const BuildingRow = memo(function BuildingRow({
   );
 });
 
-export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolled: boolean) => void }) {
+export const BuildingList = memo(function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolled: boolean) => void }) {
   const isLandscapeSidePanel = useMediaQuery(LANDSCAPE_SIDE_QUERY);
   const hasSidePanel = useMediaQuery(SIDE_PANEL_QUERY);
   const buildings = useCampusStore((s) => s.buildings);
-  const dining = useCampusStore((s) => s.dining);
-  const parking = useCampusStore((s) => s.parking);
+  const dining = useCampusStore((s) => (s.searchQuery.trim() ? s.dining : EMPTY_DINING));
+  const parking = useCampusStore((s) => (s.searchQuery.trim() ? s.parking : EMPTY_PARKING));
   const loadingStatus = useCampusStore((s) => s.loading.status);
   const viewMode = useCampusStore((s) => s.viewMode);
   const searchQuery = useCampusStore((s) => s.searchQuery);
   const activeDateKey = useCampusStore((s) => s.activeDateKey);
-  const favorites = useCampusStore((s) => s.favorites);
+  const favoriteBuildingKeys = useCampusStore(
+    useShallow((s) => s.favorites.filter((key) => key.startsWith('b:'))),
+  );
   const toggleFavorite = useCampusStore((s) => s.toggleFavorite);
   const select = useCampusStore((s) => s.select);
   const libcalStatus = useCampusStore((s) => s.libcalStatus);
@@ -198,32 +225,39 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const normalizedQuery = normalizeSearchText(deferredSearchQuery);
   const searching = normalizedQuery.length > 0;
-  const matchingPlaces = useMemo(() => {
-    if (!normalizedQuery) return [];
-    return [
-      ...dining.map((place) => ({ ...place, kind: 'dining' as const })),
-      ...parking.map((place) => ({ ...place, kind: 'parking' as const })),
-    ].filter((place) => placeMatchesSearch(place.name, normalizedQuery))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [dining, parking, normalizedQuery]);
-  const visiblePlaces = hasSidePanel ? [] : matchingPlaces;
-  const matchingResidences = normalizedQuery
-    ? RESIDENCE_HALLS.filter((hall) => normalizeSearchText(hall.name).includes(normalizedQuery))
-    : [];
-  const visibleResidences = hasSidePanel ? [] : matchingResidences;
-  const matchingMapBuildings = useMemo(() =>
-    searchMapBuildings(normalizedQuery, buildings, dining, parking),
-  [normalizedQuery, buildings, dining, parking]);
-  const visibleMapBuildings = hasSidePanel ? [] : matchingMapBuildings;
-  const hasMatchingPlace = matchingPlaces.length > 0 || matchingResidences.length > 0 || matchingMapBuildings.length > 0;
 
   // Live 'now' tick (30s, like the legacy app) so the campus-closed
-  // countdown stays current while the panel is open.
+  // countdown stays current while the panel is open, without re-rendering
+  // when campus is open.
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => {
     if (viewMode !== 'now') return undefined;
-    const intervalId = window.setInterval(() => setNowTick(Date.now()), 30000);
-    return () => window.clearInterval(intervalId);
+    const syncClosedTick = () => {
+      const now = Date.now();
+      const next = getCampusClosedSnapshot(new Date(now));
+      setNowTick((prevTick) => {
+        const prev = getCampusClosedSnapshot(new Date(prevTick));
+        if (prev === null && next === null) return prevTick;
+        if (
+          prev &&
+          next &&
+          prev.countdown === next.countdown &&
+          prev.message === next.message &&
+          prev.opensLabel === next.opensLabel &&
+          prev.isWeekend === next.isWeekend &&
+          prev.isHoliday === next.isHoliday
+        ) {
+          return prevTick;
+        }
+        return now;
+      });
+    };
+    const rafId = window.requestAnimationFrame(syncClosedTick);
+    const intervalId = window.setInterval(syncClosedTick, 30000);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearInterval(intervalId);
+    };
   }, [viewMode]);
 
   // Campus-closed snapshot (ported from legacy Sidebar.js:1506): non-null in
@@ -233,7 +267,7 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
     [viewMode, nowTick]
   );
 
-  const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
+  const favoriteSet = useMemo(() => new Set(favoriteBuildingKeys), [favoriteBuildingKeys]);
 
   const { favoriteBuildings, otherBuildings } = useMemo(() => {
     const normalized = normalizedQuery;
@@ -268,9 +302,36 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
     return { favoriteBuildings: favs, otherBuildings: rest };
   }, [buildings, normalizedQuery, activeDateKey, viewMode, favoriteSet]);
 
-  const openBuilding = useCallback((building: BuildingEntry) => {
+  const needNonBuildingPlaceSearch =
+    searching && (!hasSidePanel || (favoriteBuildings.length === 0 && otherBuildings.length === 0));
+
+  const matchingPlaces = useMemo(() => {
+    if (!needNonBuildingPlaceSearch) return [];
+    return [
+      ...dining.map((place) => ({ ...place, kind: 'dining' as const })),
+      ...parking.map((place) => ({ ...place, kind: 'parking' as const })),
+    ].filter((place) => placeMatchesSearch(place.name, normalizedQuery))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [dining, parking, normalizedQuery, needNonBuildingPlaceSearch]);
+  const visiblePlaces = hasSidePanel ? [] : matchingPlaces;
+  const matchingResidences = useMemo(
+    () =>
+      needNonBuildingPlaceSearch
+        ? RESIDENCE_HALLS.filter((hall) => normalizeSearchText(hall.name).includes(normalizedQuery))
+        : [],
+    [needNonBuildingPlaceSearch, normalizedQuery],
+  );
+  const visibleResidences = hasSidePanel ? [] : matchingResidences;
+  const matchingMapBuildings = useMemo(
+    () => (needNonBuildingPlaceSearch ? searchMapBuildings(normalizedQuery, buildings, dining, parking) : []),
+    [needNonBuildingPlaceSearch, normalizedQuery, buildings, dining, parking],
+  );
+  const visibleMapBuildings = hasSidePanel ? [] : matchingMapBuildings;
+  const hasMatchingPlace = matchingPlaces.length > 0 || matchingResidences.length > 0 || matchingMapBuildings.length > 0;
+
+  const openBuilding = useCallback((code: string) => {
     playSelectionHaptic();
-    select({ kind: 'building', id: building.code });
+    select({ kind: 'building', id: code });
   }, [select]);
 
   const onToggleFavorite = useCallback((code: string) => {
@@ -278,25 +339,16 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
     toggleFavorite(buildingFavKey(code));
   }, [toggleFavorite]);
 
-  function countLabel(building: BuildingEntry): string {
-    // The classroom inventory already knows its room count before daily
-    // availability finishes. Keep All Rooms useful during that fetch.
-    if (viewMode === 'all' && !['library', 'both'].includes(building.dataIssueSource ?? '')) {
-      return `${building.totalRooms} room${building.totalRooms === 1 ? '' : 's'}`;
-    }
-    const issueLabel = buildingDataIssueLabel(building);
-    if (issueLabel) return issueLabel;
-    return `${building.availableRooms}/${building.totalRooms} available`;
-  }
-
   const isEmpty = favoriteBuildings.length === 0 && otherBuildings.length === 0 &&
     visiblePlaces.length === 0 && visibleResidences.length === 0 && visibleMapBuildings.length === 0;
 
   // Campus-closed empty state (legacy Sidebar.js:2858-2876): in Now mode,
   // when campus is closed and nothing is open, replace the list with the
   // turtle banner + live countdown to doors-open.
-  const nothingOpen =
-    buildings.length === 0 || buildings.every((b) => (b.availableRooms ?? 0) === 0);
+  const nothingOpen = useMemo(
+    () => buildings.length === 0 || buildings.every((b) => (b.availableRooms ?? 0) === 0),
+    [buildings],
+  );
   const closedSnapshot = !searching && campusClosed &&
     libcalStatus === 'ready' && dayFetchStatus === 'ready' &&
     (isEmpty || nothingOpen) ? campusClosed : null;
@@ -308,6 +360,39 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
     const rafId = window.requestAnimationFrame(syncScrolled);
     return () => window.cancelAnimationFrame(rafId);
   }, [viewMode, normalizedQuery, isCampusClosedView, syncScrolled]);
+
+  const {
+    openOtherBuildings,
+    closedOtherBuildings,
+    totalBuildingsCount,
+    availabilitySummary,
+  } = useMemo(() => {
+    const groupUnavailable = !searching && viewMode !== 'all';
+    const openOther = groupUnavailable
+      ? otherBuildings.filter((b) => b.status !== 'unavailable')
+      : otherBuildings;
+    const closedOther = groupUnavailable
+      ? otherBuildings.filter((b) => b.status === 'unavailable')
+      : [];
+    const total = favoriteBuildings.length + otherBuildings.length;
+    let openCount = 0;
+    for (const b of favoriteBuildings) {
+      if (b.status === 'available') openCount++;
+    }
+    for (const b of otherBuildings) {
+      if (b.status === 'available') openCount++;
+    }
+    const summary =
+      viewMode === 'all'
+        ? `${total} ${total === 1 ? 'building' : 'buildings'}`
+        : `${openCount} open · ${total} total`;
+    return {
+      openOtherBuildings: openOther,
+      closedOtherBuildings: closedOther,
+      totalBuildingsCount: total,
+      availabilitySummary: summary,
+    };
+  }, [searching, viewMode, favoriteBuildings, otherBuildings]);
 
   if (loadingStatus === 'idle' || loadingStatus === 'loading') {
     return (
@@ -325,30 +410,11 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
     );
   }
 
-  const groupUnavailable = !searching && viewMode !== 'all';
-  const openOtherBuildings = groupUnavailable
-    ? otherBuildings.filter((b) => b.status !== 'unavailable')
-    : otherBuildings;
-  const closedOtherBuildings = groupUnavailable
-    ? otherBuildings.filter((b) => b.status === 'unavailable')
-    : [];
   const autoExpandClosed = openOtherBuildings.length + favoriteBuildings.length < 4;
   const closedExpanded = closedExpandedOverride ?? autoExpandClosed;
-  const totalBuildingsCount = favoriteBuildings.length + otherBuildings.length;
-  const openBuildingsCount =
-    favoriteBuildings.filter((b) => b.status === 'available').length +
-    otherBuildings.filter((b) => b.status === 'available').length;
-  const availabilitySummary =
-    viewMode === 'all'
-      ? `${totalBuildingsCount} ${totalBuildingsCount === 1 ? 'building' : 'buildings'}`
-      : `${openBuildingsCount} open · ${totalBuildingsCount} total`;
 
   const showFreshnessFooter = viewMode === 'now' && dayFetchStatus === 'ready' && typeof dayFetchUpdatedAt === 'number';
-  const checkedTime = showFreshnessFooter
-    ? new Intl.DateTimeFormat('en-US', {
-      timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit',
-    }).format(dayFetchUpdatedAt)
-    : '';
+  const checkedTime = showFreshnessFooter ? CHECKED_TIME_FORMATTER.format(dayFetchUpdatedAt) : '';
 
   return (
     <div
@@ -529,10 +595,13 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
                 {favoriteBuildings.map((building) => (
                   <BuildingRow
                     key={`fav-${building.code}`}
-                    building={building}
+                    code={building.code}
+                    name={building.name}
+                    status={building.status}
+                    hasDataIssue={Boolean(building.dataIssue)}
                     isFavorite
                     mobileTouch={!hasSidePanel}
-                    roomCountLabel={countLabel(building)}
+                    roomCountLabel={buildingCountLabel(building, viewMode)}
                     onOpen={openBuilding}
                     onToggleFavorite={onToggleFavorite}
                   />
@@ -544,10 +613,13 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
             {openOtherBuildings.map((building) => (
               <BuildingRow
                 key={building.code}
-                building={building}
+                code={building.code}
+                name={building.name}
+                status={building.status}
+                hasDataIssue={Boolean(building.dataIssue)}
                 mobileTouch={!hasSidePanel}
                 isFavorite={favoriteSet.has(buildingFavKey(building.code))}
-                roomCountLabel={countLabel(building)}
+                roomCountLabel={buildingCountLabel(building, viewMode)}
                 onOpen={openBuilding}
                 onToggleFavorite={onToggleFavorite}
               />
@@ -581,11 +653,14 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
                       {closedOtherBuildings.map((building) => (
                         <BuildingRow
                           key={building.code}
-                          building={building}
+                          code={building.code}
+                          name={building.name}
+                          status={building.status}
+                          hasDataIssue={Boolean(building.dataIssue)}
                           compact
                           mobileTouch={!hasSidePanel}
                           isFavorite={favoriteSet.has(buildingFavKey(building.code))}
-                          roomCountLabel={countLabel(building)}
+                          roomCountLabel={buildingCountLabel(building, viewMode)}
                           onOpen={openBuilding}
                           onToggleFavorite={onToggleFavorite}
                         />
@@ -616,4 +691,4 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
       </div>
     </div>
   );
-}
+});

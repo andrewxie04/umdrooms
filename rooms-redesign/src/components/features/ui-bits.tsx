@@ -74,10 +74,11 @@ export function PanelFrame({
   headerActions?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  useEscapeDismiss(Boolean(onBack), () => {
+  const handleEscape = React.useCallback(() => {
     const { legendOpen, favoritesOpen } = useCampusStore.getState();
     if (!legendOpen && !favoritesOpen) onBack?.();
-  });
+  }, [onBack]);
+  useEscapeDismiss(Boolean(onBack), handleEscape);
 
   return (
     <div className="flex h-full w-full max-w-full flex-col overflow-hidden">

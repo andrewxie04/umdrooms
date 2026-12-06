@@ -25,11 +25,11 @@
       HMR websocket). Re-apply CSP as Netlify response headers in Stage 3.
     -->
     <!-- Fetch preloads need CORS mode even for same-origin fetch() reuse.
-         The full historical schedule is loaded only when a covered day is
-         selected, so keep it out of the critical startup path. -->
-    <link rel="preload" href="./campus-data.json" as="fetch" crossorigin="anonymous" fetchpriority="high" />
+         Prioritize the small room inventory that unblocks initial UI, while
+         keeping the large 2 MB campus geometry out of high-priority contention. -->
+    <link rel="preload" href="./buildings_inventory.json" as="fetch" crossorigin="anonymous" fetchpriority="high" />
+    <link rel="preload" href="./campus-data.json" as="fetch" crossorigin="anonymous" />
     <link rel="preload" href="./campus-trees.json" as="fetch" crossorigin="anonymous" />
-    <link rel="preload" href="./buildings_inventory.json" as="fetch" crossorigin="anonymous" />
     <title>Rooms — UMD Campus Map</title>
   </head>
   <body>

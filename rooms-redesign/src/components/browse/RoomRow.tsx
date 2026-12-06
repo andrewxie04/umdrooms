@@ -7,7 +7,7 @@ import { scheduleEnd, campusFormat } from '@/lib/schedule';
 // action, grouped inset hairline metadata block, feature chips, and the day's
 // event list with per-event expand/collapse.
 
-import { memo, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { BookOpen, ChevronDown, Clock3, ExternalLink, Share2, Star } from 'lucide-react';
 import { APPLE_SPRING_GENTLE, APPLE_SPRING_QUICK } from '@/lib/motion';
@@ -30,9 +30,52 @@ import {
   getRoomFloor,
   getRoomNoteLines,
   getSupplementalHoursLines,
+  matchesDateKey,
   parseEventNames,
 } from './utils';
 import { RoomTimeline } from './RoomTimeline';
+
+interface RoomRowProps {
+  room: RoomEntry;
+  buildingCode: string;
+  buildingName: string;
+  expanded: boolean;
+  selected: boolean;
+  isFavorite: boolean;
+  onToggleExpand: (roomId: string) => void;
+  onToggleFavorite: (roomId: string) => void;
+  onBook: (roomId: string) => void;
+}
+
+function areRoomRowPropsEqual(prev: RoomRowProps, next: RoomRowProps): boolean {
+  if (
+    prev.buildingCode !== next.buildingCode ||
+    prev.buildingName !== next.buildingName ||
+    prev.expanded !== next.expanded ||
+    prev.selected !== next.selected ||
+    prev.isFavorite !== next.isFavorite ||
+    prev.onToggleExpand !== next.onToggleExpand ||
+    prev.onToggleFavorite !== next.onToggleFavorite ||
+    prev.onBook !== next.onBook
+  ) {
+    return false;
+  }
+  const a = prev.room;
+  const b = next.room;
+  if (a === b) return true;
+  const aMins = Math.max(0, Math.floor((a.availableHours ?? 0) * 60 + 1e-6));
+  const bMins = Math.max(0, Math.floor((b.availableHours ?? 0) * 60 + 1e-6));
+  return (
+    a.id === b.id &&
+    a.name === b.name &&
+    a.status === b.status &&
+    a.displayStatus === b.displayStatus &&
+    a.availableUntil === b.availableUntil &&
+    aMins === bMins &&
+    a.events === b.events &&
+    a.raw === b.raw
+  );
+}
 
 export const RoomRow = memo(function RoomRow({
   room,
@@ -44,17 +87,7 @@ export const RoomRow = memo(function RoomRow({
   onToggleExpand,
   onToggleFavorite,
   onBook,
-}: {
-  room: RoomEntry;
-  buildingCode: string;
-  buildingName: string;
-  expanded: boolean;
-  selected: boolean;
-  isFavorite: boolean;
-  onToggleExpand: (roomId: string) => void;
-  onToggleFavorite: (roomId: string) => void;
-  onBook: (roomId: string) => void;
-}) {
+}: RoomRowProps) {
   const viewMode = useCampusStore((s) => s.viewMode);
   const [overflowVisible, setOverflowVisible] = useState(true);
 
@@ -313,7 +346,7 @@ export const RoomRow = memo(function RoomRow({
       </AnimatePresence>
     </div>
   );
-});
+}, areRoomRowPropsEqual);
 
 function formatDisplayTypography(text: string): string {
   // Replace raw ASCII hyphens inside time/day ranges with typographic en dashes.
@@ -333,7 +366,7 @@ function cleanRoomNote(note: string, hasHoursSection: boolean): string {
 
 // --- Inspector metadata block: uniform Apple Settings-style inset rows ---
 
-function RoomDetailGrid({
+const RoomDetailGrid = memo(function RoomDetailGrid({
   room,
   isLibCal,
   capacity,
@@ -342,21 +375,30 @@ function RoomDetailGrid({
   isLibCal: boolean;
   capacity: number;
 }) {
-  const type = isLibCal ? 'Study Room' : room.raw?.type || 'Classroom';
-  const showCapacity = Number.isFinite(capacity) && capacity > 0 && !isLibCal;
-  const rawTags = isLibCal
-    ? [
-        ...(Number.isFinite(capacity) && capacity > 0 ? [`Capacity ${capacity}`] : []),
-        'Reservable',
-        'LibCal',
-      ]
-    : getRoomFeatureTags(room);
-  const featureTags = rawTags.filter((tag) => tag.toLowerCase() !== type.toLowerCase());
-  const hoursLines = getSupplementalHoursLines(room).map(formatDisplayTypography);
-  const rawNotes = getRoomNoteLines(room);
-  const noteLines = rawNotes
-    .map((line) => cleanRoomNote(line, hoursLines.length > 0))
-    .filter(Boolean);
+  const { type, showCapacity, featureTags, hoursLines, noteLines, floor } = useMemo(() => {
+    const resolvedType = isLibCal ? 'Study Room' : room.raw?.type || 'Classroom';
+    const showCap = Number.isFinite(capacity) && capacity > 0 && !isLibCal;
+    const rawTags = isLibCal
+      ? [
+          ...(Number.isFinite(capacity) && capacity > 0 ? [`Capacity ${capacity}`] : []),
+          'Reservable',
+          'LibCal',
+        ]
+      : getRoomFeatureTags(room);
+    const filteredTags = rawTags.filter((tag) => tag.toLowerCase() !== resolvedType.toLowerCase());
+    const hLines = getSupplementalHoursLines(room).map(formatDisplayTypography);
+    const nLines = getRoomNoteLines(room)
+      .map((line) => cleanRoomNote(line, hLines.length > 0))
+      .filter(Boolean);
+    return {
+      type: resolvedType,
+      showCapacity: showCap,
+      featureTags: filteredTags,
+      hoursLines: hLines,
+      noteLines: nLines,
+      floor: getRoomFloor(room),
+    };
+  }, [room, isLibCal, capacity]);
 
   return (
     <div className="apple-hairline mt-3 divide-y divide-black/[0.08] rounded-[12px] border bg-black/[0.025] sm:rounded-[10px] dark:divide-white/[0.09] dark:bg-white/[0.035]">
@@ -374,7 +416,7 @@ function RoomDetailGrid({
           Floor
         </span>
         <span className="text-right text-[13.5px] font-medium tabular-nums text-foreground sm:text-[12.5px]">
-          {getRoomFloor(room)}
+          {floor}
         </span>
       </div>
 
@@ -449,7 +491,7 @@ function RoomDetailGrid({
       )}
     </div>
   );
-}
+});
 
 // --- Event list: today's events with course names + expand/collapse --------
 
@@ -461,7 +503,7 @@ interface EventRowData {
   isActive: boolean;
 }
 
-function RoomEventList({ room, isLibCal }: { room: RoomEntry; isLibCal: boolean }) {
+const RoomEventList = memo(function RoomEventList({ room, isLibCal }: { room: RoomEntry; isLibCal: boolean }) {
   const activeDateKey = useCampusStore((s) => s.activeDateKey);
   const viewMode = useCampusStore((s) => s.viewMode);
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
@@ -476,8 +518,7 @@ function RoomEventList({ room, isLibCal }: { room: RoomEntry; isLibCal: boolean 
         ? room.raw.libcal.available_blocks
         : [];
       blocks.forEach((block: { date?: unknown; time_start?: unknown; time_end?: unknown }, idx: number) => {
-        const datePart = String(block?.date || '').split('T')[0];
-        if (datePart !== activeDateKey) return;
+        if (!matchesDateKey(block?.date, activeDateKey)) return;
         const start = Number(block?.time_start);
         const rawEnd = Number(block?.time_end);
         if (!Number.isFinite(start) || !Number.isFinite(rawEnd)) return;
@@ -494,8 +535,7 @@ function RoomEventList({ room, isLibCal }: { room: RoomEntry; isLibCal: boolean 
     } else {
       const events = Array.isArray(room.events) ? room.events : [];
       events.forEach((ev, idx: number) => {
-        const datePart = String(ev?.date || '').split('T')[0];
-        if (datePart !== activeDateKey || ev?.status !== 1) return;
+        if (!matchesDateKey(ev?.date, activeDateKey) || ev?.status !== 1) return;
         const start = parseFloat(ev?.time_start ?? '');
         const end = parseFloat(ev?.time_end ?? '');
         if (!Number.isFinite(start) || !Number.isFinite(end)) return;
@@ -512,13 +552,13 @@ function RoomEventList({ room, isLibCal }: { room: RoomEntry; isLibCal: boolean 
     return out;
   }, [room, isLibCal, activeDateKey]);
 
-  const toggle = (key: string) =>
+  const toggle = useCallback((key: string) =>
     setExpandedKeys((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
       return next;
-    });
+    }), []);
 
   return (
     <div className="mt-3">
@@ -574,4 +614,4 @@ function RoomEventList({ room, isLibCal }: { room: RoomEntry; isLibCal: boolean 
       )}
     </div>
   );
-}
+});

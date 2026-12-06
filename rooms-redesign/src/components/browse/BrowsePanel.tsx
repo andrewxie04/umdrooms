@@ -26,17 +26,19 @@ export function BrowsePanel() {
   const isLandscapeSidePanel = useMediaQuery(LANDSCAPE_SIDE_QUERY);
   const hasSidePanel = useMediaQuery(SIDE_PANEL_QUERY);
   const compactDesktop = hasSidePanel && !isLandscapeSidePanel;
-  const loading = useCampusStore((s) => s.loading);
-  const selected = useCampusStore((s) => s.selected);
+  const loadingStatus = useCampusStore((s) => s.loading.status);
+  const loadingError = useCampusStore((s) => s.loading.error);
+  const showDetail = useCampusStore(
+    (s) => s.selected?.kind === 'building' || s.selected?.kind === 'room',
+  );
   const init = useCampusStore((s) => s.init);
   const [listScrolled, setListScrolled] = useState(false);
 
-  const showDetail = selected?.kind === 'building' || selected?.kind === 'room';
   const collapsed = listScrolled && !showDetail;
 
   return (
     <AnimatePresence mode="popLayout" initial={false}>
-      {showDetail && loading.status !== 'error' ? (
+      {showDetail && loadingStatus !== 'error' ? (
         <motion.div
           key="building-detail"
           initial={{ opacity: 0, x: 16 }}
@@ -60,14 +62,14 @@ export function BrowsePanel() {
           )}
         >
           <AppHeader collapsed={collapsed} />
-          {loading.status === 'error' ? (
+          {loadingStatus === 'error' ? (
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-12 text-center">
               <span className="flex size-10 items-center justify-center rounded-full bg-destructive/10">
                 <AlertTriangle className="size-5 text-destructive" strokeWidth={1.75} />
               </span>
               <p className="mac-title2 mt-4 text-foreground">Couldn’t load campus data</p>
               <p className="mac-callout mt-1.5 max-w-[26rem] text-muted-foreground">
-                {loading.error ?? 'Something went wrong while loading availability.'}
+                {loadingError ?? 'Something went wrong while loading availability.'}
               </p>
               <Button onClick={() => void init()} size="sm" className="mt-4 rounded-full">
                 <RefreshCw className="size-3.5" strokeWidth={1.8} />

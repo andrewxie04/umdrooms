@@ -11,7 +11,9 @@ const METERS_PER_DEG_LAT = 111320;
 export interface Projection {
   readonly centerLng: number;
   readonly centerLat: number;
+  readonly metersPerDegLng: number;
   toLocal(lng: number, lat: number): { x: number; z: number };
+  toLocalInto(lng: number, lat: number, out: { x: number; z: number }): { x: number; z: number };
 }
 
 export function createProjection(data: CampusData): Projection {
@@ -20,11 +22,17 @@ export function createProjection(data: CampusData): Projection {
   return {
     centerLng,
     centerLat,
+    metersPerDegLng,
     toLocal(lng: number, lat: number) {
       return {
         x: (lng - centerLng) * metersPerDegLng,
         z: -(lat - centerLat) * METERS_PER_DEG_LAT,
       };
+    },
+    toLocalInto(lng: number, lat: number, out: { x: number; z: number }) {
+      out.x = (lng - centerLng) * metersPerDegLng;
+      out.z = -(lat - centerLat) * METERS_PER_DEG_LAT;
+      return out;
     },
   };
 }

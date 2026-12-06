@@ -78,7 +78,7 @@ export async function fetchJsonWithProgress(url, { signal, onProgress } = {}) {
       onProgress?.({
         loaded,
         total: contentLength,
-        ratio: contentLength ? loaded / contentLength : null,
+        ratio: contentLength ? Math.min(1, loaded / contentLength) : null,
         indeterminate: !contentLength,
       });
     }
@@ -90,6 +90,21 @@ export async function fetchJsonWithProgress(url, { signal, onProgress } = {}) {
     ratio: 1,
     indeterminate: !contentLength,
   });
+
+  if (typeof TextDecoder !== 'undefined') {
+    let bytes;
+    if (chunks.length === 1) {
+      bytes = chunks[0];
+    } else {
+      bytes = new Uint8Array(loaded);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+    }
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
 
   const blob = new Blob(chunks);
   const text = await blob.text();

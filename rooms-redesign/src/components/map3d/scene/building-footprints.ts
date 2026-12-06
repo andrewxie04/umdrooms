@@ -3,10 +3,18 @@ import type { CampusBuilding } from './types';
 type Ring = [number, number][];
 
 function bounds(ring: Ring) {
-  const lng = ring.map((point) => point[0]);
-  const lat = ring.map((point) => point[1]);
-  return { left: Math.min(...lng), right: Math.max(...lng),
-    bottom: Math.min(...lat), top: Math.max(...lat) };
+  let left = Infinity;
+  let right = -Infinity;
+  let bottom = Infinity;
+  let top = -Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const [lng, lat] = ring[i];
+    if (lng < left) left = lng;
+    if (lng > right) right = lng;
+    if (lat < bottom) bottom = lat;
+    if (lat > top) top = lat;
+  }
+  return { left, right, bottom, top };
 }
 
 function boxOverlap(a: ReturnType<typeof bounds>, b: ReturnType<typeof bounds>): number {

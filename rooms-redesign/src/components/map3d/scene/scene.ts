@@ -121,6 +121,10 @@ export interface CampusSceneHandleV2 extends CampusSceneHandle {
    * meters, phi = polar angle from +y (radians), theta = bearing of the view
    * direction (radians, clockwise from north). */
   getPose(): { x: number; z: number; distance: number; phi: number; theta: number };
+  /** Allocation-free copy of the current pose into `out`. */
+  getPoseInto?(out: { x: number; z: number; distance: number; phi: number; theta: number }): void;
+  /** Allocation-free projection into `out`. */
+  projectInto?(lng: number, lat: number, out: { x: number; y: number; visible: boolean }): void;
   /** Allocation-free counter incremented whenever the camera pose changes. */
   getPoseVersion(): number;
   /** True while the camera is actively panning, zooming, or flying. */
@@ -175,34 +179,6 @@ export async function createCampusScene(
   const loadedTrees = await treesPromise;
   const data: CampusData = loadedTrees ? { ...rawData, trees: loadedTrees } : rawData;
   const proj = createProjection(data);
-  // Room metadata points can sit tens of meters away from the visible model.
-  // Use the largest mapped footprint for each code as the marker/fly target.
-  const buildingCenters = new Map<string, { area: number; lat: number; lng: number }>();
-  for (const building of data.buildings) {
-    if (!building.umdCode || building.footprint.length < 3) continue;
-    const ring = building.footprint;
-    const [baseLng, baseLat] = ring[0];
-    let twiceArea = 0;
-    let weightedLng = 0;
-    let weightedLat = 0;
-    for (let i = 0; i < ring.length; i++) {
-      const [lngA, latA] = ring[i];
-      const [lngB, latB] = ring[(i + 1) % ring.length];
-      const ax = lngA - baseLng, ay = latA - baseLat;
-      const bx = lngB - baseLng, by = latB - baseLat;
-      const cross = ax * by - bx * ay;
-      twiceArea += cross;
-      weightedLng += (ax + bx) * cross;
-      weightedLat += (ay + by) * cross;
-    }
-    const area = Math.abs(twiceArea);
-    if (area < 1e-12 || area <= (buildingCenters.get(building.umdCode)?.area ?? 0)) continue;
-    buildingCenters.set(building.umdCode, {
-      area,
-      lng: baseLng + weightedLng / (3 * twiceArea),
-      lat: baseLat + weightedLat / (3 * twiceArea),
-    });
-  }
 
   // -- renderer ---------------------------------------------------------------
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -232,8 +208,51 @@ export async function createCampusScene(
   scene.fog = fog;
   const camera = new THREE.PerspectiveCamera(FOV, 1, 30, 11000);
 
+  // Dispatch worker geometry build before main-thread textures/routes/fountain
+  // so both run in parallel instead of idling the main thread on await.
+  const geomsPromise = buildSceneGeometriesOffThread(data, proj, geometryWorker);
+
+  // Room metadata points can sit tens of meters away from the visible model.
+  // Use the largest mapped footprint for each code as the marker/fly target.
+  const buildingCenters = new Map<string, { area: number; lat: number; lng: number }>();
+  for (const building of data.buildings) {
+    if (!building.umdCode || building.footprint.length < 3) continue;
+    const ring = building.footprint;
+    const [baseLng, baseLat] = ring[0];
+    let twiceArea = 0;
+    let weightedLng = 0;
+    let weightedLat = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const [lngA, latA] = ring[i];
+      const [lngB, latB] = ring[(i + 1) % ring.length];
+      const ax = lngA - baseLng, ay = latA - baseLat;
+      const bx = lngB - baseLng, by = latB - baseLat;
+      const cross = ax * by - bx * ay;
+      twiceArea += cross;
+      weightedLng += (ax + bx) * cross;
+      weightedLat += (ay + by) * cross;
+    }
+    const area = Math.abs(twiceArea);
+    if (area < 1e-12 || area <= (buildingCenters.get(building.umdCode)?.area ?? 0)) continue;
+    buildingCenters.set(building.umdCode, {
+      area,
+      lng: baseLng + weightedLng / (3 * twiceArea),
+      lat: baseLat + weightedLat / (3 * twiceArea),
+    });
+  }
+
+  // Generate procedural textures and fountain while the worker builds geometry.
+  const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+  const groundTexture = makeGroundTexture(9000, maxAnisotropy);
+  const surfaceTexture = makeSurfaceTexture(maxAnisotropy);
+  const buildingTexture = makeBuildingTexture(maxAnisotropy);
+  const waterNormalMap = createWaterNormalMap();
+  const lampPoolTexture = makeRadialGlowTexture();
+  const fountainGeometry = buildMallFountain(data, proj);
+  if (fountainGeometry) setWaterUVs(fountainGeometry.water);
+
   // -- merged campus geometry ------------------------------------------------------
-  const geoms = await buildSceneGeometriesOffThread(data, proj, geometryWorker);
+  const geoms = await geomsPromise;
   if (!geoms.buildings.getAttribute('uv')) addWorldBuildingUV(geoms.buildings);
   if (!geoms.roads.getAttribute('uv')) addWorldSurfaceUV(geoms.roads);
   if (!geoms.areas.getAttribute('uv')) addWorldSurfaceUV(geoms.areas);
@@ -252,12 +271,13 @@ export async function createCampusScene(
   const pickMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   const pickCandidates: PickCandidate[] = [];
   const residenceIds = new Set(RESIDENCE_HALLS.map((hall) => hall.id));
+  const scratchPickP = { x: 0, z: 0 };
   for (const building of data.buildings) {
     if (!building.umdCode && !residenceIds.has(building.id) && !building.name) continue;
     if (!building.footprint || building.footprint.length < 3) continue;
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (const [lng, lat] of building.footprint) {
-      const p = proj.toLocal(lng, lat);
+      const p = proj.toLocalInto(lng, lat, scratchPickP);
       if (p.x < minX) minX = p.x;
       if (p.x > maxX) maxX = p.x;
       if (p.z < minZ) minZ = p.z;
@@ -283,9 +303,6 @@ export async function createCampusScene(
   const pickPointer = new THREE.Vector2();
   // Season and easter-egg controllers own the ground and lamp materials, so
   // retain their existing material contract while upgrading visible surfaces.
-  const groundTexture = makeGroundTexture(9000, renderer.capabilities.getMaxAnisotropy());
-  const surfaceTexture = makeSurfaceTexture(renderer.capabilities.getMaxAnisotropy());
-  const buildingTexture = makeBuildingTexture(renderer.capabilities.getMaxAnisotropy());
   const groundMat = new THREE.MeshLambertMaterial({ color: 0xafc49b, map: groundTexture });
   const buildingMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: buildingTexture, roughness: 0.88 });
   const flatMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: surfaceTexture, roughness: 0.96 });
@@ -324,7 +341,6 @@ export async function createCampusScene(
   scene.add(sun.target);
 
   // One surface per mapped polygon, with subtle world-scale wind ripples.
-  const waterNormalMap = createWaterNormalMap();
   const waterMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.24,
@@ -334,10 +350,8 @@ export async function createCampusScene(
   });
   const water = new THREE.Mesh(geoms.water, waterMat);
   water.receiveShadow = true;
-  const fountainGeometry = buildMallFountain(data, proj);
-  if (fountainGeometry) setWaterUVs(fountainGeometry.water);
   const fountainWater = fountainGeometry
-    ? new THREE.Mesh(fountainGeometry.water, waterMat.clone()) : null;
+    ? new THREE.Mesh(fountainGeometry.water, waterMat) : null;
   const fountainStone = fountainGeometry
     ? new THREE.Mesh(fountainGeometry.stone, new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -385,7 +399,6 @@ export async function createCampusScene(
   // softened by a shared radial-gradient texture. Opacity follows sun
   // elevation alongside the lamp heads — invisible by day, warm pools at
   // night. One extra draw call, no per-frame work.
-  const lampPoolTexture = makeRadialGlowTexture();
   const lampPoolMat = new THREE.MeshBasicMaterial({
     map: lampPoolTexture,
     color: 0xffc07a, // warm amber pool
@@ -1040,16 +1053,18 @@ export async function createCampusScene(
 
   // Keep the shadow-map pixels concentrated around the current view while
   // freezing the 2048x2048 shadow pass during active pan/zoom/fly gestures.
+  const scratchShadowPose: CameraPose = { x: 0, z: 0, distance: 0, phi: 0, theta: 0 };
   const updateShadowCoverage = (moving: boolean): void => {
-    const pose = controls.getPose();
+    const pose = controls.getPoseInto(scratchShadowPose);
     const desiredHalfExtent = Math.min(1800, Math.ceil(Math.max(
       320,
       pose.distance * (1.5 + 0.85 * Math.sin(pose.phi)),
     ) / 32) * 32);
+    // Avoid full 2048x2048 shadow re-renders on tiny sub-texel solar drift.
     const sunChanged = !Number.isFinite(lastSunOffX) ||
-      Math.abs(sunOffset.x - lastSunOffX) > 1e-3 ||
-      Math.abs(sunOffset.y - lastSunOffY) > 1e-3 ||
-      Math.abs(sunOffset.z - lastSunOffZ) > 1e-3;
+      Math.abs(sunOffset.x - lastSunOffX) > 0.35 ||
+      Math.abs(sunOffset.y - lastSunOffY) > 0.35 ||
+      Math.abs(sunOffset.z - lastSunOffZ) > 0.35;
     const outOfSafeBounds = !Number.isFinite(lastShadowX) ||
       Math.max(Math.abs(pose.x - lastShadowX), Math.abs(pose.z - lastShadowZ)) > shadowHalfExtent * 0.38 ||
       desiredHalfExtent > shadowHalfExtent * 1.45;
@@ -1233,12 +1248,15 @@ export async function createCampusScene(
    * burst a fast square-ish wave drops the lamp to `depth`, which is what a
    * failing fixture actually looks like — not a sine wave.
    */
+  let flickerSettledOff = false;
   const updateLampFlicker = (nowSec: number, stillness: number): boolean => {
     if (flickerLamps.length === 0) return false;
     const baseIntensity = lampHeadMat.emissiveIntensity;
     const basePool = lampPoolMat.opacity;
     const lit = baseIntensity > LAMP_GLOW_EPS;
+    if (!lit && flickerSettledOff) return false;
     let changed = false;
+    let allOff = true;
     for (const f of flickerLamps) {
       // Late-set lamps fade their stutter in with the 2AM ramp, so the
       // campus gets visibly more decrepit in the small hours and is perfectly
@@ -1274,8 +1292,10 @@ export async function createCampusScene(
         f.pool.visible = poolVisible;
         changed = true;
       }
-      f.headMat.color.copy(lampHeadMat.color);
+      if (wantIntensity > LAMP_GLOW_EPS || poolVisible) allOff = false;
+      if (!f.headMat.color.equals(lampHeadMat.color)) f.headMat.color.copy(lampHeadMat.color);
     }
+    flickerSettledOff = !lit && allOff;
     return changed;
   };
 
@@ -1286,6 +1306,11 @@ export async function createCampusScene(
   let needsRender = true;
   let viewportW = Math.max(1, container.clientWidth);
   let viewportH = Math.max(1, container.clientHeight);
+  const viewProjMatrix = new THREE.Matrix4();
+  const updateViewProj = (): void => {
+    camera.updateMatrixWorld();
+    viewProjMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  };
   const applySize = (): void => {
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
@@ -1295,6 +1320,7 @@ export async function createCampusScene(
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    updateViewProj();
     needsRender = true;
   };
   const resizeObserver = new ResizeObserver(applySize);
@@ -1345,8 +1371,6 @@ export async function createCampusScene(
   let lastTime = performance.now();
   const frameCallbacks = new Set<() => void>();
   const pulse = { active: false, startMs: 0 };
-  const scratchNdc = new THREE.Vector3();
-  const scratchView = new THREE.Vector3();
 
   let browseUntil = 0;
   const onBrowseScroll = (event: Event): void => {
@@ -1376,6 +1400,7 @@ export async function createCampusScene(
 
     if (controls.update(dt)) {
       controls.applyToCamera();
+      updateViewProj();
       needsRender = true;
     }
     const moving = controls.isMoving();
@@ -1410,7 +1435,6 @@ export async function createCampusScene(
       needsRender = true;
     }
 
-    camera.updateMatrixWorld(); // keep project() matrices fresh for callbacks
     for (const cb of frameCallbacks) {
       try {
         cb();
@@ -1507,6 +1531,51 @@ export async function createCampusScene(
       return controls.getPose();
     },
 
+    getPoseInto(out: { x: number; z: number; distance: number; phi: number; theta: number }): void {
+      controls.getPoseInto(out);
+    },
+
+    projectInto(lng: number, lat: number, out: { x: number; y: number; visible: boolean }): void {
+      const localX = (lng - proj.centerLng) * proj.metersPerDegLng;
+      const localZ = -(lat - proj.centerLat) * 111320;
+      const inv = camera.matrixWorldInverse.elements;
+      const vz = inv[2] * localX + inv[10] * localZ + inv[14];
+      if (vz >= -0.1) {
+        out.x = 0;
+        out.y = 0;
+        out.visible = false;
+        return;
+      }
+      const vp = viewProjMatrix.elements;
+      const clipX = vp[0] * localX + vp[8] * localZ + vp[12];
+      const clipY = vp[1] * localX + vp[9] * localZ + vp[13];
+      const clipZ = vp[2] * localX + vp[10] * localZ + vp[14];
+      const clipW = vp[3] * localX + vp[11] * localZ + vp[15];
+      if (clipW <= 0) {
+        out.x = 0;
+        out.y = 0;
+        out.visible = false;
+        return;
+      }
+      const invW = 1 / clipW;
+      const ndcX = clipX * invW;
+      const ndcY = clipY * invW;
+      const ndcZ = clipZ * invW;
+      const w = viewportW;
+      const h = viewportH;
+      const x = ((ndcX + 1) * 0.5) * w;
+      const y = ((1 - ndcY) * 0.5) * h;
+      out.x = x;
+      out.y = y;
+      out.visible =
+        ndcZ > -1 &&
+        ndcZ < 1 &&
+        x >= -VISIBILITY_MARGIN &&
+        x <= w + VISIBILITY_MARGIN &&
+        y >= -VISIBILITY_MARGIN &&
+        y <= h + VISIBILITY_MARGIN;
+    },
+
     getPoseVersion(): number {
       return controls.getPoseVersion();
     },
@@ -1563,24 +1632,9 @@ export async function createCampusScene(
     },
 
     project(lng: number, lat: number) {
-      const p = proj.toLocal(lng, lat);
-      // view-space check: is the point in front of the camera?
-      scratchView.set(p.x, 0, p.z).applyMatrix4(camera.matrixWorldInverse);
-      const inFront = scratchView.z < -0.1;
-      scratchNdc.set(p.x, 0, p.z).project(camera);
-      const w = viewportW;
-      const h = viewportH;
-      const x = ((scratchNdc.x + 1) / 2) * w;
-      const y = ((1 - scratchNdc.y) / 2) * h;
-      const visible =
-        inFront &&
-        scratchNdc.z > -1 &&
-        scratchNdc.z < 1 &&
-        x >= -VISIBILITY_MARGIN &&
-        x <= w + VISIBILITY_MARGIN &&
-        y >= -VISIBILITY_MARGIN &&
-        y <= h + VISIBILITY_MARGIN;
-      return { x, y, visible };
+      const out = { x: 0, y: 0, visible: false };
+      handle.projectInto!(lng, lat, out);
+      return out;
     },
 
     getBuildingCenter(code: string) {

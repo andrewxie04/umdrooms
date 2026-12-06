@@ -20,8 +20,9 @@
 //      { bookingContext, fieldValues }; success renders LibCal's returned
 //      confirmation HTML (sanitized).
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarX2, ExternalLink, Navigation } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useCampusStore } from '@/lib/store';
 import {
   fetchLibCalAvailabilityForDate,
@@ -340,17 +341,30 @@ const inputClass =
 // Component
 // ---------------------------------------------------------------------------
 
-export function LibraryBookingSheet() {
-  const selected = useCampusStore((s) => s.selected);
-  const buildings = useCampusStore((s) => s.buildings);
+export const LibraryBookingSheet = memo(function LibraryBookingSheet() {
+  const selectedRoomId = useCampusStore((s) => (s.selected?.kind === 'room' ? String(s.selected.id) : null));
+  const selectedRoomInfo = useCampusStore(
+    useShallow((s) => {
+      if (s.selected?.kind !== 'room') return null;
+      const found = findSelectedRoom(s.buildings, String(s.selected.id));
+      if (!found) return null;
+      return {
+        buildingCode: found.building.code,
+        buildingName: found.building.name,
+        buildingLat: found.building.lat,
+        buildingLng: found.building.lng,
+        roomName: found.room.name,
+        raw: found.room.raw,
+      };
+    }),
+  );
   const activeDateKey = useCampusStore((s) => s.activeDateKey);
   const libraryBrowseDate = useCampusStore((s) => s.libraryBrowseDate);
   const setLibraryBrowseDate = useCampusStore((s) => s.setLibraryBrowseDate);
   const clearSelection = useCampusStore((s) => s.clearSelection);
 
-  const isRoom = selected?.kind === 'room';
-  const resolved = isRoom ? findSelectedRoom(buildings, String(selected!.id)) : null;
-  const storeRoomValue: unknown = resolved?.room?.raw;
+  const isRoom = selectedRoomId !== null;
+  const storeRoomValue: unknown = selectedRoomInfo?.raw;
   const storeRoomRaw: LibCalRoomRecord | null = isLibCalRoom(storeRoomValue) ? storeRoomValue : null;
   const isLibCal = storeRoomRaw?.source === 'libcal' && Boolean(storeRoomRaw?.libcal);
 
@@ -358,22 +372,21 @@ export function LibraryBookingSheet() {
   // browse list when the building can't be resolved).
   const selectBuilding = useCampusStore((s) => s.select);
   const handleBack = () => {
-    if (resolved?.building) {
-      selectBuilding({ kind: 'building', id: resolved.building.code });
+    if (selectedRoomInfo) {
+      selectBuilding({ kind: 'building', id: selectedRoomInfo.buildingCode });
     } else {
       clearSelection();
     }
   };
 
   // Keep the chosen date when the responsive shell remounts this panel.
-  const browseKey = libraryBrowseDate && libraryBrowseDate.selectionId === selected?.id
+  const browseKey = libraryBrowseDate && libraryBrowseDate.selectionId === selectedRoomId
     ? libraryBrowseDate.dateKey : activeDateKey;
   const [browse, setBrowse] = useState<BrowseState>(EMPTY_BROWSE);
   const [booking, setBooking] = useState<BookingState>(EMPTY_BOOKING);
   const cacheRef = useRef(new Map<string, LibCalBuildingResponse[]>());
   const requestRef = useRef(0);
 
-  const selectedRoomId = isRoom ? String(selected!.id) : null;
   const roomEid = storeRoomRaw?.libcal?.eid ?? null;
 
   // Reset everything when the selected room changes.
@@ -598,8 +611,8 @@ export function LibraryBookingSheet() {
 
   return (
     <PanelFrame
-      eyebrow={resolved?.building?.name ?? 'Study Room'}
-      title={String(resolved?.room?.name ?? rawRoom?.name ?? 'Study Room')}
+      eyebrow={selectedRoomInfo?.buildingName ?? 'Study Room'}
+      title={String(selectedRoomInfo?.roomName ?? rawRoom?.name ?? 'Study Room')}
       onBack={handleBack}
     >
       {/* Room meta */}
@@ -627,11 +640,11 @@ export function LibraryBookingSheet() {
             <ExternalLink className="size-3.5" strokeWidth={1.85} aria-hidden />
           </PrimaryButton>
         ) : null}
-        {resolved?.building ? (
+        {selectedRoomInfo ? (
           <GhostButton
             onClick={() => {
               playSelectionHaptic();
-              openWalkingDirections(resolved.building.lat, resolved.building.lng);
+              openWalkingDirections(selectedRoomInfo.buildingLat, selectedRoomInfo.buildingLng);
             }}
           >
             <Navigation className="size-3.5" strokeWidth={1.75} aria-hidden />
@@ -983,6 +996,6 @@ export function LibraryBookingSheet() {
       ) : null}
     </PanelFrame>
   );
-}
+});
 
 export default LibraryBookingSheet;

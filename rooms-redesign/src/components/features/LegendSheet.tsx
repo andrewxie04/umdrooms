@@ -5,6 +5,7 @@
 // sources. Closes via setLegendOpen(false). Designed to sit inside the
 // desktop panel / mobile bottom sheet (owns its own scrolling).
 
+import { memo, useCallback } from 'react';
 import { BookOpen, Car, GraduationCap, UtensilsCrossed } from 'lucide-react';
 import { useCampusStore } from '@/lib/store';
 import type { OverlayKind, Status } from '@/types/campus';
@@ -86,12 +87,13 @@ const CREDITS: { source: string; detail: string }[] = [
   { source: 'UMD Transportation (DOTS)', detail: 'Parking rules and restrictions' },
 ];
 
-export function LegendSheet() {
+export const LegendSheet = memo(function LegendSheet() {
   const legendOpen = useCampusStore((s) => s.legendOpen);
   const activeOverlays = useCampusStore((s) => s.activeOverlays);
   const setLegendOpen = useCampusStore((s) => s.setLegendOpen);
 
-  useEscapeDismiss(legendOpen, () => setLegendOpen(false));
+  const handleEscape = useCallback(() => setLegendOpen(false), [setLegendOpen]);
+  useEscapeDismiss(legendOpen, handleEscape);
 
   if (!legendOpen) return null;
 
@@ -215,6 +217,6 @@ export function LegendSheet() {
       </div>
     </div>
   );
-}
+});
 
 export default LegendSheet;

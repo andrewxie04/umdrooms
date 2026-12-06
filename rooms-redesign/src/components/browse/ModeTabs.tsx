@@ -2,9 +2,10 @@
 // Filters trigger + dismissible active filter chips, and Schedule date+time
 // picker (with per-day fetch progress).
 
-import { lazy, Suspense, useState } from 'react';
+import { lazy, memo, Suspense, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Loader2, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Progress } from '@/components/ui/progress';
 import { APPLE_SPRING_GENTLE, APPLE_SPRING_QUICK } from '@/lib/motion';
@@ -38,7 +39,7 @@ const CAPACITY_OPTIONS: { value: number; label: string }[] = [
   { value: 150, label: '150+' },
 ];
 
-export function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
+export const ModeTabs = memo(function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
   const isLandscapeSidePanel = useMediaQuery(LANDSCAPE_SIDE_QUERY);
   const hasSidePanel = useMediaQuery(SIDE_PANEL_QUERY);
   const compactPointerControls = hasSidePanel && !isLandscapeSidePanel;
@@ -49,19 +50,37 @@ export function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
   const setMinDuration = useCampusStore((s) => s.setMinDuration);
   const minCapacity = useCampusStore((s) => s.minCapacity);
   const setMinCapacity = useCampusStore((s) => s.setMinCapacity);
-  const dayFetch = useCampusStore((s) => s.dayFetch);
-  const buildings = useCampusStore((s) => s.buildings);
+  const dayFetch = useCampusStore(
+    useShallow((s) => ({
+      status: s.dayFetch.status,
+      dateKey: s.dayFetch.dateKey,
+      progress: s.dayFetch.progress,
+      indeterminate: s.dayFetch.indeterminate,
+      completedRooms: s.dayFetch.completedRooms,
+      totalRooms: s.dayFetch.totalRooms,
+    })),
+  );
+  const fetchErrorLabel = useCampusStore((s) => {
+    if (s.dayFetch.status !== 'error') return null;
+    let singleName: string | null = null;
+    for (const building of s.buildings) {
+      if (
+        building.dataIssue === 'error' &&
+        (building.dataIssueSource === 'classrooms' || building.dataIssueSource === 'both')
+      ) {
+        if (singleName !== null) {
+          return s.dayFetch.error ?? 'Classroom availability could not load for this day.';
+        }
+        singleName = building.name;
+      }
+    }
+    return singleName
+      ? `${singleName} availability could not load.`
+      : s.dayFetch.error ?? 'Classroom availability could not load for this day.';
+  });
   const retryDayData = useCampusStore((s) => s.retryDayData);
 
   const showDayFetch = dayFetch.status === 'loading' || dayFetch.status === 'error';
-  const failedClassroomNames = dayFetch.status === 'error'
-    ? buildings.filter((building) => building.dataIssue === 'error' &&
-      (building.dataIssueSource === 'classrooms' || building.dataIssueSource === 'both'))
-      .map((building) => building.name)
-    : [];
-  const fetchErrorLabel = failedClassroomNames.length === 1
-    ? `${failedClassroomNames[0]} availability could not load.`
-    : dayFetch.error ?? 'Classroom availability could not load for this day.';
   const hasActiveFilters = minDurationMin > 0 || minCapacity > 0;
 
   return (
@@ -311,4 +330,4 @@ export function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
       </AnimatePresence>
     </div>
   );
-}
+});

@@ -6,6 +6,7 @@
 // warm empty state. Unresolvable keys (data not loaded yet or stale) stay
 // visible but muted so they can still be removed.
 
+import { memo, useCallback, useMemo } from 'react';
 import { BookOpen, Building2, DoorOpen, Star, X } from 'lucide-react';
 import { useCampusStore } from '@/lib/store';
 import { playSelectionHaptic } from '@/lib/haptics.js';
@@ -30,12 +31,17 @@ function resolveFavorites(
   favorites: string[],
   buildings: ReturnType<typeof useCampusStore.getState>['buildings']
 ): ResolvedFavorite[] {
+  if (!favorites.length) return [];
+  const buildingsByCode = new Map<string, (typeof buildings)[number]>();
+  for (const building of buildings) {
+    buildingsByCode.set(building.code, building);
+  }
   const out: ResolvedFavorite[] = [];
 
   for (const key of favorites) {
     if (key.startsWith('b:')) {
       const code = key.slice(2);
-      const building = buildings.find((b) => b.code === code);
+      const building = buildingsByCode.get(code);
       out.push({
         key,
         kind: 'building',
@@ -57,7 +63,7 @@ function resolveFavorites(
       const slash = rest.indexOf('/');
       const code = slash > 0 ? rest.slice(0, slash) : '';
       const roomId = slash > 0 ? rest.slice(slash + 1) : rest;
-      const building = buildings.find((b) => b.code === code);
+      const building = buildingsByCode.get(code);
       const room = building?.rooms.find((r) => String(r.id) === roomId);
       out.push({
         key,
@@ -76,7 +82,7 @@ function resolveFavorites(
   return out;
 }
 
-export function FavoritesView() {
+export const FavoritesView = memo(function FavoritesView() {
   const favorites = useCampusStore((s) => s.favorites);
   const buildings = useCampusStore((s) => s.buildings);
   const select = useCampusStore((s) => s.select);
@@ -84,11 +90,12 @@ export function FavoritesView() {
   const requestFlyTo = useCampusStore((s) => s.requestFlyTo);
   const setFavoritesOpen = useCampusStore((s) => s.setFavoritesOpen);
 
-  const items = resolveFavorites(favorites, buildings);
+  const items = useMemo(() => resolveFavorites(favorites, buildings), [favorites, buildings]);
 
-  useEscapeDismiss(true, () => {
+  const handleEscape = useCallback(() => {
     if (!useCampusStore.getState().legendOpen) setFavoritesOpen(false);
-  });
+  }, [setFavoritesOpen]);
+  useEscapeDismiss(true, handleEscape);
 
   const openItem = (item: ResolvedFavorite) => {
     playSelectionHaptic();
@@ -173,6 +180,6 @@ export function FavoritesView() {
       </div>
     </div>
   );
-}
+});
 
 export default FavoritesView;

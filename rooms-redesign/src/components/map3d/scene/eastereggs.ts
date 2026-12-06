@@ -40,6 +40,7 @@ import * as THREE from 'three';
 import type { Projection } from './projection';
 import type { CampusData } from './types';
 import { buildBusGeometry, buildDrivingTurtleGeometry, buildSquirrelGeometry } from './cars';
+import { mergeAll } from './geom-utils';
 
 /** Minimal view of scene.ts's internal DriveCar — only what the eggs touch.
  * The runtime objects carry more (route/s/dir); the optional fields below are
@@ -369,24 +370,20 @@ export function initEasterEggs(deps: EasterEggsDeps): EasterEggsHandle {
     plinth.material = plinthMat;
     statue.add(plinth);
 
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 8), bronzeMat);
-    dome.scale.set(0.85, 0.6, 1.15);
-    dome.position.y = 0.75;
-    statue.add(dome);
+    const bronzeParts: THREE.BufferGeometry[] = [];
+    const dome = new THREE.SphereGeometry(0.55, 12, 8);
+    dome.scale(0.85, 0.6, 1.15);
+    dome.translate(0, 0.75, 0);
+    bronzeParts.push(dome.index ? dome.toNonIndexed() : dome);
 
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.62, 0.14, 12), bronzeMat);
-    rim.scale.set(0.85, 1, 1.15);
-    rim.position.y = 0.62;
-    statue.add(rim);
+    const rim = new THREE.CylinderGeometry(0.58, 0.62, 0.14, 12);
+    rim.scale(0.85, 1, 1.15);
+    rim.translate(0, 0.62, 0);
+    bronzeParts.push(rim.index ? rim.toNonIndexed() : rim);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 6), bronzeMat);
-    head.position.set(0, 0.78, 0.72);
-    statue.add(head);
-
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), noseMat);
-    nose.position.set(0, 0.75, 0.88);
-    nose.name = 'testudo-nose';
-    statue.add(nose);
+    const head = new THREE.SphereGeometry(0.17, 8, 6);
+    head.translate(0, 0.78, 0.72);
+    bronzeParts.push(head.index ? head.toNonIndexed() : head);
 
     for (const [lx, lz] of [
       [-0.38, 0.4],
@@ -394,15 +391,23 @@ export function initEasterEggs(deps: EasterEggsDeps): EasterEggsHandle {
       [-0.38, -0.55],
       [0.38, -0.55],
     ] as const) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.25, 0.24), bronzeMat);
-      leg.position.set(lx, 0.55, lz);
-      statue.add(leg);
+      const leg = new THREE.BoxGeometry(0.18, 0.25, 0.24);
+      leg.translate(lx, 0.55, lz);
+      bronzeParts.push(leg.index ? leg.toNonIndexed() : leg);
     }
 
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.2, 6), bronzeMat);
-    tail.rotation.x = Math.PI / 2;
-    tail.position.set(0, 0.58, -0.72);
-    statue.add(tail);
+    const tail = new THREE.ConeGeometry(0.07, 0.2, 6);
+    tail.rotateX(Math.PI / 2);
+    tail.translate(0, 0.58, -0.72);
+    bronzeParts.push(tail.index ? tail.toNonIndexed() : tail);
+
+    const bronzeMesh = new THREE.Mesh(mergeAll(bronzeParts), bronzeMat);
+    statue.add(bronzeMesh);
+
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), noseMat);
+    nose.position.set(0, 0.75, 0.88);
+    nose.name = 'testudo-nose';
+    statue.add(nose);
 
     // Inflated invisible hit-proxy so the small statue is easy to click.
     const proxy = new THREE.Mesh(
@@ -693,6 +698,8 @@ export function initEasterEggs(deps: EasterEggsDeps): EasterEggsHandle {
    * inches out at 0.1m per dwell — ~5 minutes to clear one stop, which reads
    * as "the bus stopped and never started again". */
   let busServedStop = -1;
+  let busPlaced = false;
+  let busWasMoving = true;
   const busStops: number[] = []; // arc-length stop positions
   const busStopGroup = new THREE.Group();
   const busStopLngLat: { lng: number; lat: number }[] = [];
@@ -763,22 +770,23 @@ export function initEasterEggs(deps: EasterEggsDeps): EasterEggsHandle {
       busS = (bestS + (hash01('bus:s') - 0.5) * 160 + busRoute.length) % busRoute.length;
     }
 
-    // Bus stops: blue discs on the sidewalk (right of travel), a touch
-    // bigger + brighter so they read at campus zoom.
+    // Bus stops: blue discs on the sidewalk (right of travel), merged into one mesh.
     const stopMat = new THREE.MeshBasicMaterial({ color: 0x1e6fe0 });
-    const stopGeom = new THREE.CircleGeometry(2.0, 16);
-    disposables.push(stopMat, stopGeom);
+    const stopParts: THREE.BufferGeometry[] = [];
     for (let i = 0; i < BUS_STOP_FRACTIONS.length; i++) {
       const s = BUS_STOP_FRACTIONS[i] * busRoute.length;
       sampleRoute(busRoute, s, busSample);
       // right of travel in x-east/z-south: (-fz, fx)
-      const disc = new THREE.Mesh(stopGeom, stopMat);
-      disc.rotation.x = -Math.PI / 2;
-      disc.position.set(busSample.x - busSample.fz * 4.2, 0.45, busSample.z + busSample.fx * 4.2);
-      busStopGroup.add(disc);
+      const disc = new THREE.CircleGeometry(2.0, 16);
+      disc.rotateX(-Math.PI / 2);
+      disc.translate(busSample.x - busSample.fz * 4.2, 0.45, busSample.z + busSample.fx * 4.2);
+      stopParts.push(disc.index ? disc.toNonIndexed() : disc);
       busStops.push(s);
       busStopLngLat.push(toLngLat(busSample.x, busSample.z));
     }
+    const stopsMesh = new THREE.Mesh(mergeAll(stopParts), stopMat);
+    busStopGroup.add(stopsMesh);
+    disposables.push(stopMat, stopsMesh.geometry);
     scene.add(busStopGroup);
   }
 
@@ -1083,6 +1091,7 @@ export function initEasterEggs(deps: EasterEggsDeps): EasterEggsHandle {
   };
 
   let lastSquirrelCamY = -1;
+  let squirrelsInitialized = false;
   const updateSquirrels = (dt: number, nowSec: number): boolean => {
     if (!squirrelMesh || squirrels.length === 0) return false;
     let moved = false;
@@ -1090,13 +1099,16 @@ export function initEasterEggs(deps: EasterEggsDeps): EasterEggsHandle {
     // move as a reason to redraw. Height is a good stand-in for orbit
     // distance and needs no reach into the controls.
     const camY = camera.position.y;
-    if (Math.abs(camY - lastSquirrelCamY) > SQUIRREL_CAM_EPS) {
+    const camMoved = !squirrelsInitialized || Math.abs(camY - lastSquirrelCamY) > SQUIRREL_CAM_EPS;
+    if (camMoved) {
       lastSquirrelCamY = camY;
       moved = true;
     }
+    let matrixWritten = false;
     for (let i = 0; i < squirrels.length; i++) {
       const s = squirrels[i];
       let hop = 0;
+      let squirrelMoved = false;
       if (s.freezeT > 0) {
         // Frozen: hold the pose, no matrix write needed beyond the first.
         s.freezeT -= dt;
@@ -1111,6 +1123,7 @@ export function initEasterEggs(deps: EasterEggsDeps): EasterEggsHandle {
           s.freezeT =
             SQUIRREL_FREEZE_MIN +
             hash01(`${s.seed}:fz:${squirrelTick}`) * (SQUIRREL_FREEZE_MAX - SQUIRREL_FREEZE_MIN);
+          squirrelMoved = true; // settle at hop = 0
         } else {
           const step = Math.min(SQUIRREL_DART_SPEED * dt, dist);
           s.x += (dx / dist) * step;
@@ -1123,9 +1136,11 @@ export function initEasterEggs(deps: EasterEggsDeps): EasterEggsHandle {
           s.heading += delta;
           hop = Math.abs(Math.sin(nowSec * Math.PI * 2 * SQUIRREL_HOP_HZ + s.hopPhase)) *
             SQUIRREL_HOP_AMP;
+          squirrelMoved = true;
           moved = true;
         }
       }
+      if (!camMoved && !squirrelMoved) continue;
       // Per-instance camera distance so squirrels near the screen edge at a
       // steep pitch don't shrink relative to ones under the cursor.
       const dxC = camera.position.x - s.x;
@@ -1142,8 +1157,10 @@ export function initEasterEggs(deps: EasterEggsDeps): EasterEggsHandle {
       scratchSquirrelScale.set(scale, scale, scale);
       scratchM4.compose(scratchV3, scratchQuat, scratchSquirrelScale);
       squirrelMesh.setMatrixAt(i, scratchM4);
+      matrixWritten = true;
     }
-    squirrelMesh.instanceMatrix.needsUpdate = true;
+    squirrelsInitialized = true;
+    if (matrixWritten) squirrelMesh.instanceMatrix.needsUpdate = true;
     return moved;
   };
 
@@ -1217,18 +1234,22 @@ export function initEasterEggs(deps: EasterEggsDeps): EasterEggsHandle {
           }
         }
       }
-      sampleRoute(busRoute, busS, busSample);
-      scratchV3.set(busSample.x - busSample.fz * 1.6, 0.42, busSample.z + busSample.fx * 1.6);
-      scratchQuat.setFromAxisAngle(
-        scratchYAxis,
-        Math.atan2(busSample.fx * busDir, busSample.fz * busDir),
-      );
-      scratchScale.set(1.6, 1.6, 1.6); // owned here, not inherited
-      scratchM4.compose(scratchV3, scratchQuat, scratchScale);
-      bus.matrixAutoUpdate = false;
-      bus.matrix.copy(scratchM4);
-      bus.matrixWorldNeedsUpdate = true;
-      dirty = true;
+      if (moving || !busPlaced || busWasMoving) {
+        busPlaced = true;
+        busWasMoving = moving;
+        sampleRoute(busRoute, busS, busSample);
+        scratchV3.set(busSample.x - busSample.fz * 1.6, 0.42, busSample.z + busSample.fx * 1.6);
+        scratchQuat.setFromAxisAngle(
+          scratchYAxis,
+          Math.atan2(busSample.fx * busDir, busSample.fz * busDir),
+        );
+        scratchScale.set(1.6, 1.6, 1.6); // owned here, not inherited
+        scratchM4.compose(scratchV3, scratchQuat, scratchScale);
+        bus.matrixAutoUpdate = false;
+        bus.matrix.copy(scratchM4);
+        bus.matrixWorldNeedsUpdate = true;
+        dirty = true;
+      }
     }
 
     // -- Turtle mode countdown --
@@ -1238,8 +1259,7 @@ export function initEasterEggs(deps: EasterEggsDeps): EasterEggsHandle {
       dirty = true;
     }
 
-    // -- 2AM stillness (eased) --
-    // Check the wall clock once per second; the damp does the smoothing.
+    // -- 2AM stillness & last-day-of-classes swimmer (eased, 1Hz clock check) --
     const nowSecFloor = Math.floor(busNow);
     if (nowSecFloor !== lastCheckSec) {
       lastCheckSec = nowSecFloor;
@@ -1247,6 +1267,13 @@ export function initEasterEggs(deps: EasterEggsDeps): EasterEggsHandle {
       const hour = d.getHours() + d.getMinutes() / 60;
       const inWindow = timeMode === 'auto' && hour >= 2 && hour < 5;
       stillTarget = inWindow ? 1 : 0;
+      if (fountainSwimmer) {
+        const wantSwimmer = isLastDayOfClasses(d);
+        if (fountainSwimmer.visible !== wantSwimmer) {
+          fountainSwimmer.visible = wantSwimmer;
+          dirty = true;
+        }
+      }
     }
     const prevStill = stillT;
     stillT = THREE.MathUtils.damp(stillT, stillTarget, TWOAM_LAMBDA, dt);
@@ -1314,15 +1341,6 @@ export function initEasterEggs(deps: EasterEggsDeps): EasterEggsHandle {
       splashMat.opacity = (1 - phase) * 0.85;
       splashRing.visible = splashT > 0;
       dirty = true;
-    }
-
-    // -- Fountain swimmer: present only on the last day of classes --
-    if (fountainSwimmer) {
-      const wantSwimmer = isLastDayOfClasses(deps.now());
-      if (fountainSwimmer.visible !== wantSwimmer) {
-        fountainSwimmer.visible = wantSwimmer;
-        dirty = true;
-      }
     }
 
     // -- Squirrels: dart and freeze --

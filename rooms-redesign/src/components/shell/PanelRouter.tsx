@@ -10,20 +10,30 @@
 // All routed components read the campus store directly; this component only
 // decides which one is mounted.
 
+import { lazy, Suspense } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { APPLE_SPRING } from '@/lib/motion';
 import { useCampusStore } from '@/lib/store';
 import { BrowsePanel } from '../browse/BrowsePanel';
 import { resolveBuildingSelection } from '../browse/utils';
-import {
-  DiningPanel,
-  FavoritesView,
-  LegendSheet,
-  LibraryBookingSheet,
-  MapBuildingPanel,
-  ParkingPanel,
-  ResidencePanel,
-} from '../features';
+
+const LegendSheet = lazy(() => import('../features/LegendSheet').then((m) => ({ default: m.LegendSheet })));
+const FavoritesView = lazy(() => import('../features/FavoritesView').then((m) => ({ default: m.FavoritesView })));
+const DiningPanel = lazy(() => import('../features/DiningPanel').then((m) => ({ default: m.DiningPanel })));
+const ParkingPanel = lazy(() => import('../features/ParkingPanel').then((m) => ({ default: m.ParkingPanel })));
+const ResidencePanel = lazy(() => import('../features/ResidencePanel').then((m) => ({ default: m.ResidencePanel })));
+const MapBuildingPanel = lazy(() => import('../features/MapBuildingPanel').then((m) => ({ default: m.MapBuildingPanel })));
+const LibraryBookingSheet = lazy(() => import('../features/LibraryBookingSheet').then((m) => ({ default: m.LibraryBookingSheet })));
+
+function PanelFallback() {
+  return (
+    <div className="flex min-h-[220px] flex-1 flex-col gap-3 p-4" aria-busy="true" aria-label="Loading panel">
+      <div className="h-3 w-20 animate-pulse rounded-full bg-foreground/[0.08]" />
+      <div className="h-5 w-44 animate-pulse rounded-md bg-foreground/[0.1]" />
+      <div className="mt-1 h-20 w-full animate-pulse rounded-[12px] bg-foreground/[0.06]" />
+    </div>
+  );
+}
 
 export function PanelRouter() {
   const selected = useCampusStore((s) => s.selected);
@@ -37,27 +47,35 @@ export function PanelRouter() {
 
   let viewKey = 'browse';
   let content = <BrowsePanel />;
+  let isLazy = false;
   if (legendOpen) {
     viewKey = 'legend';
     content = <LegendSheet />;
+    isLazy = true;
   } else if (favoritesOpen) {
     viewKey = 'favorites';
     content = <FavoritesView />;
+    isLazy = true;
   } else if (selected?.kind === 'dining') {
     viewKey = `dining:${selected.id}`;
     content = <DiningPanel />;
+    isLazy = true;
   } else if (selected?.kind === 'parking') {
     viewKey = `parking:${selected.id}`;
     content = <ParkingPanel />;
+    isLazy = true;
   } else if (selected?.kind === 'residence') {
     viewKey = `residence:${selected.id}`;
     content = <ResidencePanel />;
+    isLazy = true;
   } else if (selected?.kind === 'map-building') {
     viewKey = `map:${selected.id}`;
     content = <MapBuildingPanel />;
+    isLazy = true;
   } else if (isSelectedLibCalRoom) {
     viewKey = `libcal:${selected?.id ?? ''}`;
     content = <LibraryBookingSheet />;
+    isLazy = true;
   }
 
   return (
@@ -70,7 +88,7 @@ export function PanelRouter() {
         transition={APPLE_SPRING}
         className="flex min-h-0 flex-1 flex-col"
       >
-        {content}
+        {isLazy ? <Suspense fallback={<PanelFallback />}>{content}</Suspense> : content}
       </motion.div>
     </AnimatePresence>
   );

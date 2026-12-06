@@ -31,4 +31,53 @@ export default defineConfig(({ command }) => ({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const normalized = id.replaceAll("\\", "/");
+          if (
+            normalized.includes("map-places.generated.json") ||
+            normalized.includes("residence-halls.generated.json")
+          ) {
+            return "campus-places";
+          }
+          if (!normalized.includes("/node_modules/")) return;
+          if (
+            normalized.includes("/node_modules/react/") ||
+            normalized.includes("/node_modules/react-dom/") ||
+            normalized.includes("/node_modules/scheduler/")
+          ) {
+            return "vendor-react";
+          }
+          if (
+            normalized.includes("/node_modules/framer-motion/") ||
+            normalized.includes("/node_modules/motion-dom/") ||
+            normalized.includes("/node_modules/motion-utils/")
+          ) {
+            return "vendor-motion";
+          }
+          if (normalized.includes("/node_modules/three/")) {
+            return "vendor-three";
+          }
+          if (
+            normalized.includes("/node_modules/date-fns/") ||
+            normalized.includes("/node_modules/date-fns-tz/")
+          ) {
+            return "vendor-date";
+          }
+          if (
+            normalized.includes("/node_modules/lucide-react/") ||
+            normalized.includes("/node_modules/@radix-ui/") ||
+            normalized.includes("/node_modules/tailwind-merge/") ||
+            normalized.includes("/node_modules/clsx/") ||
+            normalized.includes("/node_modules/class-variance-authority/") ||
+            normalized.includes("/node_modules/zustand/")
+          ) {
+            return "vendor-ui";
+          }
+        },
+      },
+    },
+  },
 }));

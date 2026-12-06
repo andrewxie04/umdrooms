@@ -11,7 +11,7 @@
 //   - retail venues render their subvenue shops with per-shop status
 //   - external full-menu page link + walking directions
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { fromZonedTime } from 'date-fns-tz';
 import { ExternalLink, Navigation, UtensilsCrossed } from 'lucide-react';
 import { CAMPUS_ZONE, campusFormat } from '@/lib/schedule';
@@ -107,22 +107,22 @@ function toContractStatus(displayStatus: string | null | undefined): Status {
   return 'unavailable';
 }
 
-export function DiningPanel() {
-  const selected = useCampusStore((s) => s.selected);
-  const dining = useCampusStore((s) => s.dining);
+export const DiningPanel = memo(function DiningPanel() {
+  const selectedId = useCampusStore((s) => (s.selected?.kind === 'dining' ? String(s.selected.id) : null));
+  const storeHall = useCampusStore((s) =>
+    s.selected?.kind === 'dining'
+      ? s.dining.find((h) => String(h.id) === String(s.selected!.id))
+      : undefined,
+  );
   const viewMode = useCampusStore((s) => s.viewMode);
-  const scheduleDate = useCampusStore((s) => s.scheduleDate);
+  const scheduleDate = useCampusStore((s) => (s.viewMode === 'schedule' ? s.scheduleDate : null));
   const activeDateKey = useCampusStore((s) => s.activeDateKey);
   const clearSelection = useCampusStore((s) => s.clearSelection);
 
-  const isDining = selected?.kind === 'dining';
-  const storeHall = isDining
-    ? dining.find((h) => String(h.id) === String(selected!.id))
-    : undefined;
+  const isDining = selectedId !== null;
 
   // The store's hall record is only valid for its own dateKey (the active day).
   const storeDateKey: string = storeHall?.raw?.dateKey || activeDateKey;
-  const selectedId = isDining ? String(selected!.id) : null;
 
   const [browseSelection, setBrowseSelection] = useState<{ selectionId: string | null; key: string }>({
     selectionId: selectedId,
@@ -199,7 +199,7 @@ export function DiningPanel() {
     if (viewMode === 'now' && browsingStoreDay && storeDateKey === activeDateKey) {
       return new Date();
     }
-    if (viewMode === 'schedule' && browsingStoreDay) {
+    if (viewMode === 'schedule' && browsingStoreDay && scheduleDate) {
       return scheduleDate;
     }
     return fromZonedTime(`${browseKey || activeDateKey}T12:00:00`, CAMPUS_ZONE);
@@ -247,7 +247,7 @@ export function DiningPanel() {
                 status={toContractStatus(statusInfo.status)}
                 label={statusInfo.badgeLabel || 'Unknown'}
               />
-              {viewMode === 'schedule' && browsingStoreDay ? (
+              {viewMode === 'schedule' && browsingStoreDay && scheduleDate ? (
                 <span className="mac-subhead tabular-nums text-muted-foreground">
                   as of {campusFormat(scheduleDate, 'EEE, MMM d h:mm a')}
                 </span>
@@ -459,6 +459,6 @@ export function DiningPanel() {
       )}
     </PanelFrame>
   );
-}
+});
 
 export default DiningPanel;

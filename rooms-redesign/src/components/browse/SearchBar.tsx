@@ -2,7 +2,7 @@
 // dining, parking, and residence halls. Keyboard navigable (arrows / enter / esc).
 // Writes the raw query to the store so BuildingList can react to it too.
 
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Building2, CarFront, Clock3, DoorOpen, House, Search, UtensilsCrossed, X } from 'lucide-react';
 import { APPLE_SPRING_QUICK } from '@/lib/motion';
@@ -29,6 +29,9 @@ const MAX_BUILDING_RESULTS = 6;
 const MAX_ROOM_RESULTS = 8;
 const MAX_PLACE_RESULTS = 6;
 const MAX_MAP_RESULTS = 6;
+const EMPTY_BUILDINGS: BuildingEntry[] = [];
+const EMPTY_DINING: DiningHall[] = [];
+const EMPTY_PARKING: ParkingLot[] = [];
 
 interface BuildingResult {
   type: 'building';
@@ -62,19 +65,19 @@ function resultKey(result: SearchResult): string {
   return `${result.type}:${result.place.id}`;
 }
 
-function placeResultRank(result: PlaceResult, query: string): number {
-  const name = normalizeSearchText(result.place.name);
+function placeResultRank(placeName: string, query: string): number {
+  const name = normalizeSearchText(placeName);
   if (name === query) return 0;
   if (name.startsWith(query)) return 1;
   return 2;
 }
 
-function roomResultRank(result: RoomResult, query: string): number {
-  const name = normalizeSearchText(result.room.name);
+function roomResultRank(roomName: string, matchedEventName: string | null, query: string): number {
+  const name = normalizeSearchText(roomName);
   if (name === query) return 0;
   if (name.startsWith(query)) return 1;
   if (name.includes(query)) return 2;
-  return result.matchedEventName ? 4 : 3;
+  return matchedEventName ? 4 : 3;
 }
 
 function isApplePlatform(): boolean {
@@ -82,19 +85,19 @@ function isApplePlatform(): boolean {
   return /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 }
 
-export function SearchBar() {
+export const SearchBar = memo(function SearchBar() {
   const isLandscapeSidePanel = useMediaQuery(LANDSCAPE_SIDE_QUERY);
   const hasSidePanel = useMediaQuery(SIDE_PANEL_QUERY);
   const compactDesktop = hasSidePanel && !isLandscapeSidePanel;
   const isCoarsePointer = useMediaQuery('(pointer: coarse)');
-  const buildings = useCampusStore((s) => s.buildings);
-  const dining = useCampusStore((s) => s.dining);
-  const parking = useCampusStore((s) => s.parking);
+  const buildings = useCampusStore((s) => (s.searchQuery.trim() ? s.buildings : EMPTY_BUILDINGS));
+  const dining = useCampusStore((s) => (s.searchQuery.trim() ? s.dining : EMPTY_DINING));
+  const parking = useCampusStore((s) => (s.searchQuery.trim() ? s.parking : EMPTY_PARKING));
   const loadingStatus = useCampusStore((s) => s.loading.status);
-  const viewMode = useCampusStore((s) => s.viewMode);
+  const viewMode = useCampusStore((s) => (s.searchQuery.trim() ? s.viewMode : 'now'));
   const searchQuery = useCampusStore((s) => s.searchQuery);
   const setSearchQuery = useCampusStore((s) => s.setSearchQuery);
-  const activeDateKey = useCampusStore((s) => s.activeDateKey);
+  const activeDateKey = useCampusStore((s) => (s.searchQuery.trim() ? s.activeDateKey : ''));
   const select = useCampusStore((s) => s.select);
   const expandMobileSheet = useExpandMobileSheet();
 
@@ -110,21 +113,40 @@ export function SearchBar() {
 
   const ready = loadingStatus === 'ready';
 
-  const { buildingResults, residenceResults, placeResults, mapResults, roomResults, flatResults } = useMemo(() => {
+  const {
+    buildingResults,
+    residenceResults,
+    placeResults,
+    mapResults,
+    roomResults,
+    flatResults,
+    resultIndexMap,
+  } = useMemo(() => {
     const normalized = normalizeSearchText(deferredSearchQuery);
     if (!normalized || !ready) {
-      return { buildingResults: [] as BuildingResult[], residenceResults: [] as ResidenceResult[], placeResults: [] as PlaceResult[], mapResults: [] as MapBuildingResult[], roomResults: [] as RoomResult[], flatResults: [] as SearchResult[] };
+      return {
+        buildingResults: [] as BuildingResult[],
+        residenceResults: [] as ResidenceResult[],
+        placeResults: [] as PlaceResult[],
+        mapResults: [] as MapBuildingResult[],
+        roomResults: [] as RoomResult[],
+        flatResults: [] as SearchResult[],
+        resultIndexMap: new Map<SearchResult, number>(),
+      };
     }
 
     const bResults: BuildingResult[] = [];
-    const hResults: ResidenceResult[] = [];
-    const pResults: PlaceResult[] = [];
-    const mResults: MapBuildingResult[] = searchMapBuildings(normalized, buildings, dining, parking)
-      .slice(0, MAX_MAP_RESULTS).map((place) => ({ type: 'map-building', place }));
-    const rResults: RoomResult[] = [];
+    const hResults: { item: ResidenceResult; exact: number }[] = [];
+    const pResults: { item: PlaceResult; rank: number }[] = [];
+    const mResults: MapBuildingResult[] = hasSidePanel
+      ? searchMapBuildings(normalized, buildings, dining, parking)
+          .slice(0, MAX_MAP_RESULTS)
+          .map((place) => ({ type: 'map-building', place }))
+      : [];
+    const rResults: { item: RoomResult; rank: number }[] = [];
 
     for (const building of buildings) {
-      if (bResults.length < MAX_BUILDING_RESULTS && buildingMatchesQuery(building, normalized)) {
+      if (hasSidePanel && bResults.length < MAX_BUILDING_RESULTS && buildingMatchesQuery(building, normalized)) {
         bResults.push({ type: 'building', building });
       }
       const rooms = Array.isArray(building.rooms) ? building.rooms : [];
@@ -132,57 +154,67 @@ export function SearchBar() {
         const matched = matchRoom(room, building, normalized, activeDateKey);
         if (matched) {
           rResults.push({
-            type: 'room',
-            building,
-            room,
-            matchedEventName: matched.matchedEventName,
+            item: {
+              type: 'room',
+              building,
+              room,
+              matchedEventName: matched.matchedEventName,
+            },
+            rank: roomResultRank(room.name, matched.matchedEventName, normalized),
           });
         }
       }
     }
 
-    for (const place of dining) {
-      if (placeMatchesSearch(place.name, normalized)) {
-        pResults.push({ type: 'dining', place });
+    if (hasSidePanel) {
+      for (const place of dining) {
+        if (placeMatchesSearch(place.name, normalized)) {
+          pResults.push({ item: { type: 'dining', place }, rank: placeResultRank(place.name, normalized) });
+        }
       }
-    }
-    for (const place of parking) {
-      if (placeMatchesSearch(place.name, normalized)) {
-        pResults.push({ type: 'parking', place });
+      for (const place of parking) {
+        if (placeMatchesSearch(place.name, normalized)) {
+          pResults.push({ item: { type: 'parking', place }, rank: placeResultRank(place.name, normalized) });
+        }
       }
+      for (const hall of RESIDENCE_HALLS) {
+        const normHall = normalizeSearchText(hall.name);
+        if (normHall.includes(normalized)) {
+          hResults.push({ item: { type: 'residence', hall }, exact: Number(normHall !== normalized) });
+        }
+      }
+      hResults.sort((a, b) => a.exact - b.exact || a.item.hall.name.localeCompare(b.item.hall.name));
+      hResults.length = Math.min(hResults.length, MAX_PLACE_RESULTS);
+      pResults.sort((a, b) => a.rank - b.rank || a.item.place.name.localeCompare(b.item.place.name));
+      pResults.length = Math.min(pResults.length, MAX_PLACE_RESULTS);
     }
-    for (const hall of RESIDENCE_HALLS) {
-      if (normalizeSearchText(hall.name).includes(normalized)) hResults.push({ type: 'residence', hall });
-    }
-    hResults.sort((a, b) =>
-      Number(normalizeSearchText(a.hall.name) !== normalized) - Number(normalizeSearchText(b.hall.name) !== normalized) ||
-      a.hall.name.localeCompare(b.hall.name),
-    );
-    hResults.length = Math.min(hResults.length, MAX_PLACE_RESULTS);
-    pResults.sort((a, b) =>
-      placeResultRank(a, normalized) - placeResultRank(b, normalized) ||
-      a.place.name.localeCompare(b.place.name),
-    );
-    pResults.length = Math.min(pResults.length, MAX_PLACE_RESULTS);
 
     // A direct room-number match must not disappear behind earlier class
     // section-code matches when the suggestion list reaches its limit.
-    rResults.sort((a, b) => roomResultRank(a, normalized) - roomResultRank(b, normalized));
+    rResults.sort((a, b) => a.rank - b.rank);
     rResults.length = Math.min(rResults.length, MAX_ROOM_RESULTS);
 
-    // The portrait sheet shows buildings and places in its filtered list.
-    // Keep the dropdown for room/class matches without repeating those rows.
-    const suggestedBuildings = hasSidePanel ? bResults : [];
-    const suggestedResidences = hasSidePanel ? hResults : [];
-    const suggestedPlaces = hasSidePanel ? pResults : [];
-    const suggestedMap = hasSidePanel ? mResults : [];
+    const suggestedResidences = hResults.map((entry) => entry.item);
+    const suggestedPlaces = pResults.map((entry) => entry.item);
+    const finalRooms = rResults.map((entry) => entry.item);
+    const flat = [
+      ...bResults,
+      ...suggestedResidences,
+      ...suggestedPlaces,
+      ...mResults,
+      ...finalRooms,
+    ] as SearchResult[];
+    const indexMap = new Map<SearchResult, number>();
+    for (let i = 0; i < flat.length; i++) indexMap.set(flat[i], i);
+
     return {
-      buildingResults: suggestedBuildings,
+      buildingResults: bResults,
       residenceResults: suggestedResidences,
       placeResults: suggestedPlaces,
-      mapResults: suggestedMap,
-      roomResults: rResults,
-      flatResults: [...suggestedBuildings, ...suggestedResidences, ...suggestedPlaces, ...suggestedMap, ...rResults] as SearchResult[],
+      mapResults: mResults,
+      roomResults: finalRooms,
+      flatResults: flat,
+      resultIndexMap: indexMap,
     };
   }, [buildings, dining, parking, deferredSearchQuery, activeDateKey, ready, hasSidePanel]);
 
@@ -441,7 +473,7 @@ export function SearchBar() {
                     Buildings
                   </p>
                   {buildingResults.map((result) => {
-                    const index = flatResults.indexOf(result);
+                    const index = resultIndexMap.get(result) ?? -1;
                     const isActive = showActiveHighlight && index === activeIndex;
                     const countText =
                       viewMode === 'all'
@@ -508,7 +540,7 @@ export function SearchBar() {
                     Residence halls
                   </p>
                   {residenceResults.map((result) => {
-                    const index = flatResults.indexOf(result);
+                    const index = resultIndexMap.get(result) ?? -1;
                     const isActive = showActiveHighlight && index === activeIndex;
                     return (
                       <button
@@ -560,7 +592,7 @@ export function SearchBar() {
                     Dining & parking
                   </p>
                   {placeResults.map((result) => {
-                    const index = flatResults.indexOf(result);
+                    const index = resultIndexMap.get(result) ?? -1;
                     const isActive = showActiveHighlight && index === activeIndex;
                     const Icon = result.type === 'dining' ? UtensilsCrossed : CarFront;
                     return (
@@ -622,7 +654,7 @@ export function SearchBar() {
                     On the map
                   </p>
                   {mapResults.map((result) => {
-                    const index = flatResults.indexOf(result);
+                    const index = resultIndexMap.get(result) ?? -1;
                     const isActive = showActiveHighlight && index === activeIndex;
                     return (
                       <button
@@ -674,7 +706,7 @@ export function SearchBar() {
                     Rooms
                   </p>
                   {roomResults.map((result) => {
-                    const index = flatResults.indexOf(result);
+                    const index = resultIndexMap.get(result) ?? -1;
                     const isActive = showActiveHighlight && index === activeIndex;
                     return (
                       <button
@@ -775,4 +807,4 @@ export function SearchBar() {
       </AnimatePresence>
     </div>
   );
-}
+});

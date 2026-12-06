@@ -72,6 +72,9 @@ export class MapControls {
   private pointers = new Map<number, { x: number; y: number; startX: number; startY: number; captured: boolean }>();
   private mode: 'none' | 'pan' | 'rotate' | 'pinch' = 'none';
   private pinchPrev: PinchMetrics | null = null;
+  private pinchScratchA: PinchMetrics = { dist: 0, angle: 0, midX: 0, midY: 0 };
+  private pinchScratchB: PinchMetrics = { dist: 0, angle: 0, midX: 0, midY: 0 };
+  private usePinchA = true;
   private twistPending = 0;
   private twisting = false;
   private raycaster = new THREE.Raycaster();
@@ -134,6 +137,16 @@ export class MapControls {
   /** QA/telemetry snapshot of the current (post-damping) pose. */
   getPose(): CameraPose {
     return { ...this.cur };
+  }
+
+  /** Allocation-free copy of the current (post-damping) pose into `out`. */
+  getPoseInto(out: CameraPose): CameraPose {
+    out.x = this.cur.x;
+    out.z = this.cur.z;
+    out.distance = this.cur.distance;
+    out.theta = this.cur.theta;
+    out.phi = this.cur.phi;
+    return out;
   }
 
   /** Lets the renderer keep gestures smooth and slow ambient frames at rest. */
@@ -376,23 +389,25 @@ export class MapControls {
     return out.copy(origin).addScaledVector(direction, t);
   }
 
-  private computePinch(): PinchMetrics | null {
+  private computePinch(out?: PinchMetrics): PinchMetrics | null {
     const it = this.pointers.values();
     const a = it.next().value;
     const b = it.next().value;
     if (!a || !b) return null;
     const dx = b.x - a.x;
     const dy = b.y - a.y;
-    return {
-      dist: Math.hypot(dx, dy),
-      angle: Math.atan2(dy, dx),
-      midX: (a.x + b.x) / 2,
-      midY: (a.y + b.y) / 2,
-    };
+    const target = out ?? { dist: 0, angle: 0, midX: 0, midY: 0 };
+    target.dist = Math.hypot(dx, dy);
+    target.angle = Math.atan2(dy, dx);
+    target.midX = (a.x + b.x) / 2;
+    target.midY = (a.y + b.y) / 2;
+    return target;
   }
 
   private resetPinch(): void {
-    this.pinchPrev = this.computePinch();
+    const buf = this.usePinchA ? this.pinchScratchA : this.pinchScratchB;
+    this.usePinchA = !this.usePinchA;
+    this.pinchPrev = this.computePinch(buf);
     this.twistPending = 0;
     this.twisting = false;
   }
@@ -468,8 +483,10 @@ export class MapControls {
       this.goal.theta += dx * ROTATE_SPEED;
       this.goal.phi = this.clampPhi(this.goal.phi + dy * PITCH_SPEED);
     } else if (this.mode === 'pinch' && this.pointers.size >= 2 && this.pinchPrev) {
-      const next = this.computePinch();
+      const buf = this.usePinchA ? this.pinchScratchA : this.pinchScratchB;
+      const next = this.computePinch(buf);
       if (!next) return;
+      this.usePinchA = !this.usePinchA;
       const previous = this.pinchPrev;
       // Translation should move the map; it must not silently change pitch.
       this.panTo(previous.midX, previous.midY, next.midX, next.midY);

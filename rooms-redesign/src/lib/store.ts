@@ -179,12 +179,23 @@ let bundledCoverage: { minDate: string; maxDate: string } | null = null;
 let metadataBuildings: CampusBuildingRecord[] = []; // buildings_metadata.json (map skeleton fallback)
 const libraryInventory: CampusBuildingRecord[] = getLibCalBuildingInventory(); // static LibCal metadata
 let classroomRaw: CampusBuildingRecord[] = []; // classroom buildings for the active day
+let classroomRawVersion = 0;
 // A live day arrives one building at a time. Keep successful buildings usable
 // while the rest load, and never interpret a failed empty fallback as free.
 const resolvedClassroomCodes = new Set<string>();
 const failedClassroomCodes = new Set<string>();
 let libraryRaw: CampusBuildingRecord[] = []; // LibCal buildings for the active day
 let diningRaw: DiningRecord[] = []; // dining halls + retail venues for the active day
+
+function setClassroomRaw(next: CampusBuildingRecord[]): void {
+  classroomRaw = next;
+  classroomRawVersion += 1;
+}
+
+function setClassroomRawAt(index: number, building: CampusBuildingRecord): void {
+  classroomRaw[index] = building;
+  classroomRawVersion += 1;
+}
 
 interface DiningRecord {
   id?: string | number;
@@ -440,49 +451,92 @@ async function loadBundledDay(dateKey: string, signal?: AbortSignal, fallbackToA
   }
 }
 
+const mergedPairCache = new WeakMap<CampusBuildingRecord, WeakMap<CampusBuildingRecord, CampusBuildingRecord>>();
+let mergedCollectionCache: {
+  base: CampusBuildingRecord[];
+  baseVersion: number;
+  supplemental: CampusBuildingRecord[];
+  result: CampusBuildingRecord[];
+} | null = null;
+
+function mergeSingleBuilding(
+  existing: CampusBuildingRecord,
+  supplemental: CampusBuildingRecord
+): CampusBuildingRecord {
+  let bySupp = mergedPairCache.get(existing);
+  const cached = bySupp?.get(supplemental);
+  if (cached) return cached;
+
+  const existingRoomIds = new Set((existing.classrooms || []).map((room) => String(room.id)));
+  const suppRooms = supplemental.classrooms || [];
+  let added = false;
+  const nextRooms = [...(existing.classrooms || [])];
+  for (const room of suppRooms) {
+    if (existingRoomIds.has(String(room.id))) continue;
+    nextRooms.push(room);
+    added = true;
+  }
+
+  const result: CampusBuildingRecord = added || existing.latitude == null || existing.longitude == null
+    ? {
+        ...existing,
+        latitude: existing.latitude ?? supplemental.latitude,
+        longitude: existing.longitude ?? supplemental.longitude,
+        classrooms: nextRooms,
+      }
+    : existing;
+
+  if (!bySupp) {
+    bySupp = new WeakMap();
+    mergedPairCache.set(existing, bySupp);
+  }
+  bySupp.set(supplemental, result);
+  return result;
+}
+
 // Ported verbatim from App.js: merges supplemental (LibCal) buildings into the
-// classroom dataset by code/name, appending non-duplicate rooms.
+// classroom dataset by code/name, appending non-duplicate rooms while keeping
+// unchanged building references intact for per-building memoization.
 function mergeBuildingCollections(
   baseBuildings: CampusBuildingRecord[], supplementalBuildings: CampusBuildingRecord[]
 ): CampusBuildingRecord[] {
+  const baseVersion = baseBuildings === classroomRaw ? classroomRawVersion : -1;
+  if (
+    mergedCollectionCache &&
+    mergedCollectionCache.base === baseBuildings &&
+    mergedCollectionCache.baseVersion === baseVersion &&
+    mergedCollectionCache.supplemental === supplementalBuildings
+  ) {
+    return mergedCollectionCache.result;
+  }
+
   const merged = new Map<string, CampusBuildingRecord>();
 
   for (const building of baseBuildings || []) {
     const key = building.code || building.name;
-    merged.set(key, {
-      ...building,
-      classrooms: Array.isArray(building.classrooms) ? [...building.classrooms] : [],
-    });
+    merged.set(key, building);
   }
 
   for (const building of supplementalBuildings || []) {
     const key = building.code || building.name;
     const existing = merged.get(key);
     if (!existing) {
-      merged.set(key, {
-        ...building,
-        classrooms: Array.isArray(building.classrooms) ? [...building.classrooms] : [],
-      });
+      merged.set(key, building);
       continue;
     }
-
-    const existingRoomIds = new Set((existing.classrooms || []).map((room) => String(room.id)));
-    const nextRooms = [...(existing.classrooms || [])];
-
-    for (const room of building.classrooms || []) {
-      if (existingRoomIds.has(String(room.id))) continue;
-      nextRooms.push(room);
-    }
-
-    merged.set(key, {
-      ...existing,
-      latitude: existing.latitude ?? building.latitude,
-      longitude: existing.longitude ?? building.longitude,
-      classrooms: nextRooms,
-    });
+    merged.set(key, mergeSingleBuilding(existing, building));
   }
 
-  return sortBuildings(Array.from(merged.values()));
+  const sorted = sortBuildings(Array.from(merged.values()));
+  if (baseVersion >= 0) {
+    mergedCollectionCache = {
+      base: baseBuildings,
+      baseVersion,
+      supplemental: supplementalBuildings,
+      result: sorted,
+    };
+  }
+  return sorted;
 }
 
 // availability.js display statuses -> contract Status. Note: 'Bookable Later'
@@ -536,6 +590,8 @@ function roomMatchesCapacity(room: CampusRoomRecord, minCapacity: number): boole
   return Number.isFinite(capacity) && capacity >= minCapacity;
 }
 
+const derivedBuildingCache = new WeakMap<CampusBuildingRecord, { key: string; entry: BuildingEntry }>();
+
 function deriveBuildings(
   ctx: DeriveContext,
   storeState: Pick<CampusStore, 'dayFetch' | 'libcalStatus'> = useCampusStore.getState(),
@@ -549,32 +605,64 @@ function deriveBuildings(
   const supplemental = libraryRaw.length ? libraryRaw : libraryInventory;
   const merged = mergeBuildingCollections(base, supplemental);
 
+  const timeKey = ctx.isNow
+    ? String(Math.floor(ctx.startTime.getTime() / 60000))
+    : `${ctx.startTime.getTime()}|${ctx.endTime ? ctx.endTime.getTime() : ''}`;
+  const baseCtxKey = `${timeKey}|${ctx.isNow ? 1 : 0}|${ctx.durationHours}|${ctx.minCapacity}`;
+  const dayNotReady = dayFetch.status !== 'ready';
+  const dayError = dayFetch.status === 'error';
+  const libcalNotReady = libcalStatus !== 'ready';
+  const libcalError = libcalStatus === 'error';
+
+  // The legacy JS helper infers null-only options; describe the values it
+  // accepts and returns at this TypeScript boundary.
+  const renderBuilding = getBuildingRenderState as unknown as (
+    rooms: CampusRoomRecord[],
+    options: { startTime: Date; endTime: Date | null; isNow: boolean; durationFilter: number }
+  ) => {
+    status: string;
+    totalRooms: number;
+    availableCount: number;
+    roomStates: { room: CampusRoomRecord; state: {
+      displayStatus?: string | null;
+      rawStatus?: string | null;
+      availableUntil?: string | null;
+      availableHours?: number;
+    } }[];
+  };
+
   return merged.map((b) => {
+    const code = String(b.code ?? b.name ?? '');
     const allClassrooms = Array.isArray(b.classrooms) ? b.classrooms : [];
     const hasClassroomFeedRooms = allClassrooms.some((room: { source?: string }) =>
       room.source !== 'libcal' && room.source !== 'supplemental'
     );
+    const hasFailedClassroom = failedClassroomCodes.has(code);
+    const classroomIssue = hasClassroomFeedRooms &&
+      (hasFailedClassroom || (dayNotReady && !resolvedClassroomCodes.has(code)));
+    const isLibCalCode = LIBCAL_CODES.has(code);
+    const libraryIssue = isLibCalCode && libcalNotReady;
+    const dataIssueSource = classroomIssue && libraryIssue ? 'both'
+      : classroomIssue ? 'classrooms'
+      : libraryIssue ? 'library'
+      : undefined;
+    const dataIssue = classroomIssue || libraryIssue
+      ? ((classroomIssue && (hasFailedClassroom || dayError)) ||
+          (libraryIssue && libcalError)
+        ? 'error' : 'loading')
+      : undefined;
+
+    const cacheKey = `${baseCtxKey}|${classroomIssue ? 1 : 0}|${dataIssue ?? ''}|${dataIssueSource ?? ''}`;
+    const cached = derivedBuildingCache.get(b);
+    if (cached && cached.key === cacheKey) {
+      return cached.entry;
+    }
+
     // Capacity filter (legacy "Minimum seats" chips) applies before the
     // render-state summary so building counts reflect the filtered rooms.
-    const classrooms = allClassrooms.filter((room) =>
-      roomMatchesCapacity(room, ctx.minCapacity)
-    );
-    // The legacy JS helper infers null-only options; describe the values it
-    // accepts and returns at this TypeScript boundary.
-    const renderBuilding = getBuildingRenderState as unknown as (
-      rooms: CampusRoomRecord[],
-      options: { startTime: Date; endTime: Date | null; isNow: boolean; durationFilter: number }
-    ) => {
-      status: string;
-      totalRooms: number;
-      availableCount: number;
-      roomStates: { room: CampusRoomRecord; state: {
-        displayStatus?: string | null;
-        rawStatus?: string | null;
-        availableUntil?: string | null;
-        availableHours?: number;
-      } }[];
-    };
+    const classrooms = ctx.minCapacity > 0
+      ? allClassrooms.filter((room) => roomMatchesCapacity(room, ctx.minCapacity))
+      : allClassrooms;
     const summary = renderBuilding(classrooms, {
       startTime: ctx.startTime,
       endTime: ctx.endTime,
@@ -589,10 +677,6 @@ function deriveBuildings(
     }>();
     for (const rs of summary.roomStates || []) stateByRoom.set(rs.room, rs.state);
 
-    const code = String(b.code ?? b.name ?? '');
-    const classroomIssue = hasClassroomFeedRooms &&
-      (failedClassroomCodes.has(code) ||
-        (dayFetch.status !== 'ready' && !resolvedClassroomCodes.has(code)));
     const rooms: RoomEntry[] = classrooms.map((room, idx: number) => {
       const st = stateByRoom.get(room);
       const classroomPending = classroomIssue &&
@@ -611,19 +695,9 @@ function deriveBuildings(
     });
 
     const kind: BuildingEntry['kind'] =
-      b.libcalBuilding === true || LIBCAL_CODES.has(code) ? 'library' : 'classroom';
-    const libraryIssue = LIBCAL_CODES.has(code) && libcalStatus !== 'ready';
-    const dataIssueSource = classroomIssue && libraryIssue ? 'both'
-      : classroomIssue ? 'classrooms'
-      : libraryIssue ? 'library'
-      : undefined;
-    const dataIssue = classroomIssue || libraryIssue
-      ? ((classroomIssue && (failedClassroomCodes.has(code) || dayFetch.status === 'error')) ||
-          (libraryIssue && libcalStatus === 'error')
-        ? 'error' : 'loading')
-      : undefined;
+      b.libcalBuilding === true || isLibCalCode ? 'library' : 'classroom';
 
-    return {
+    const entry: BuildingEntry = {
       id: code,
       name: String(b.name ?? code),
       code,
@@ -638,6 +712,8 @@ function deriveBuildings(
       rooms,
       raw: b,
     };
+    derivedBuildingCache.set(b, { key: cacheKey, entry });
+    return entry;
   });
 }
 
@@ -738,7 +814,7 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
     const fetchId = ++activeFetchId;
     resolvedClassroomCodes.clear();
     failedClassroomCodes.clear();
-    classroomRaw = inventorySkeleton.slice();
+    setClassroomRaw(inventorySkeleton.slice());
     recomputeBuildings({
       dayFetch: {
         ...EMPTY_DAY_FETCH_STATE,
@@ -754,7 +830,7 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
       const data = dayCache.get(dateKey) ?? await loadBundledDay(dateKey, shardAbort.signal);
       if (activeFetchId !== fetchId) return;
       if (data !== bundledBuildings) cacheDay(dateKey, data);
-      classroomRaw = data;
+      setClassroomRaw(data);
       recomputeBuildings({
         dayFetch: {
           ...EMPTY_DAY_FETCH_STATE,
@@ -772,6 +848,8 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
       if (activeFetchId !== fetchId) return;
       console.warn('Bundled schedule unavailable; fetching the selected day live:', error);
     }
+  } else {
+    earlyShard = null;
   }
 
   const maxAge = useCampusStore.getState().viewMode === 'now'
@@ -803,7 +881,7 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
     activeFetchId += 1;
     resolvedClassroomCodes.clear();
     failedClassroomCodes.clear();
-    classroomRaw = cached;
+    setClassroomRaw(cached);
     recomputeBuildings({
       dayFetch: {
         status: 'ready',
@@ -833,7 +911,7 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
   // Show the stale snapshot (or the availability-stripped inventory) while
   // the day loads. Stale buildings count as resolved until replaced.
   const staleByCode = new Map((stale ?? []).map((building) => [String(building.code ?? ''), building]));
-  classroomRaw = inventorySkeleton.map((building) => staleByCode.get(String(building.code ?? '')) ?? building);
+  setClassroomRaw(inventorySkeleton.map((building) => staleByCode.get(String(building.code ?? '')) ?? building));
   for (const code of staleByCode.keys()) resolvedClassroomCodes.add(code);
   // Buildings whose refresh failed but whose stale snapshot is still shown;
   // the day is then neither cached nor persisted as fresh.
@@ -867,14 +945,14 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
           const code = String(inventorySkeleton[progress.index]?.code ?? progress.building.code ?? '');
           const staleBuilding = staleByCode.get(code);
           if (progress.succeeded) {
-            classroomRaw[progress.index] = progress.building;
+            setClassroomRawAt(progress.index, progress.building);
             resolvedClassroomCodes.add(code);
             staleRetained.delete(code);
           } else if (staleBuilding) {
-            classroomRaw[progress.index] = staleBuilding;
+            setClassroomRawAt(progress.index, staleBuilding);
             staleRetained.add(code);
           } else {
-            classroomRaw[progress.index] = progress.building;
+            setClassroomRawAt(progress.index, progress.building);
             failedClassroomCodes.add(code);
           }
         }
@@ -906,7 +984,7 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
       cacheDay(dateKey, sorted);
       void persistDay(dateKey, sorted);
     }
-    classroomRaw = sorted;
+    setClassroomRaw(sorted);
     const problem = failedClassroomCodes.size
       ? `${failedClassroomCodes.size} building${failedClassroomCodes.size === 1 ? '' : 's'} could not load availability.`
       : staleRetained.size
@@ -995,7 +1073,7 @@ async function retryFailedDayData(dateKey: string): Promise<void> {
         if (typeof progress.index === 'number' && Number.isInteger(progress.index) && progress.building) {
           const fullIndex = failedIndexes[progress.index];
           const code = pendingCodes[progress.index];
-          classroomRaw[fullIndex] = progress.building;
+          setClassroomRawAt(fullIndex, progress.building);
           if (progress.succeeded) resolvedClassroomCodes.add(code);
           else failedClassroomCodes.add(code);
           recomputeBuildings({ dayFetch: nextDayFetch });
@@ -1006,7 +1084,7 @@ async function retryFailedDayData(dateKey: string): Promise<void> {
     });
     if (activeFetchId !== fetchId) return;
     const sorted = sortBuildings(classroomRaw);
-    classroomRaw = sorted;
+    setClassroomRaw(sorted);
     if (failedClassroomCodes.size === 0) {
       cacheDay(dateKey, sorted);
       void persistDay(dateKey, sorted);
@@ -1238,13 +1316,18 @@ async function runInit(): Promise<void> {
   try {
     const data = await fetchJsonWithProgress(`${BASE_URL}buildings_inventory.json`, {
       onProgress: ({ ratio }: { ratio: number | null }) => {
-        useCampusStore.setState((prev) => ({
-          loading: {
-            status: 'loading',
-            progress: ratio ?? prev.loading.progress,
-            error: null,
-          },
-        }));
+        if (ratio == null) return;
+        useCampusStore.setState((prev) => (
+          prev.loading.progress === ratio
+            ? prev
+            : {
+                loading: {
+                  status: 'loading',
+                  progress: ratio,
+                  error: null,
+                },
+              }
+        ));
       },
     });
 
@@ -1258,22 +1341,29 @@ async function runInit(): Promise<void> {
     if (legacyArray) bundledBuildings = sorted;
     bundledCoverage = legacyArray ? getCoverageRange(sorted) : data.coverage ?? null;
 
+    // Populate static parking immediately and start the 60s ticker without
+    // blocking behind the slower upstream dining feed.
     useCampusStore.setState({
       coverage: bundledCoverage
         ? { start: bundledCoverage.minDate, end: bundledCoverage.maxDate }
         : null,
       loading: { status: 'ready', progress: 1, error: null },
+      parking: deriveParking(currentContext()),
     });
+    syncNowTicker();
 
     const activeDateKey = useCampusStore.getState().activeDateKey;
+    const dayPromise = ensureDayData(activeDateKey).then(() => {
+      prefetchAdjacentDays(useCampusStore.getState().activeDateKey);
+    });
     await Promise.allSettled([
-      ensureDayData(activeDateKey),
+      dayPromise,
       activeDateKey === initialDateKey ? libcalPromise : ensureLibCal(activeDateKey),
       activeDateKey === initialDateKey ? diningPromise : ensureDining(activeDateKey),
     ]);
-    recomputeDerived();
-    prefetchAdjacentDays(useCampusStore.getState().activeDateKey);
-    syncNowTicker();
+    if (useCampusStore.getState().activeDateKey !== activeDateKey) {
+      recomputeDerived();
+    }
   } catch (err: unknown) {
     // Fallback skeleton if the primary inventory fails to load.
     if (!metadataBuildings.length) {

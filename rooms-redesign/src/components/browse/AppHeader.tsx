@@ -2,7 +2,7 @@
 // floating Liquid Glass Layers popover, Favorites trigger, and Solar theme switcher.
 // Smoothly collapses on scroll so the list & search stay effortless.
 
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BookOpen,
@@ -34,7 +34,7 @@ const EXTRA_LAYERS: { key: OverlayKind; label: string; icon: typeof GraduationCa
   { key: 'parking', label: 'Parking lots', icon: Car, tint: 'text-[#6155F5] dark:text-[#6D7CFF]' },
 ];
 
-export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
+export const AppHeader = memo(function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
   const isLandscapeSidePanel = useMediaQuery(LANDSCAPE_SIDE_QUERY);
   const hasSidePanel = useMediaQuery(SIDE_PANEL_QUERY);
   const compactPointerControls = hasSidePanel && !isLandscapeSidePanel;
@@ -43,7 +43,7 @@ export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
   const setTimePreference = useCampusStore((s) => s.setTimePreference);
   const setLegendOpen = useCampusStore((s) => s.setLegendOpen);
   const setFavoritesOpen = useCampusStore((s) => s.setFavoritesOpen);
-  const favoritesCount = useCampusStore((s) => s.favorites.length);
+  const hasFavorites = useCampusStore((s) => s.favorites.length > 0);
   const activeOverlays = useCampusStore((s) => s.activeOverlays);
   const toggleOverlay = useCampusStore((s) => s.toggleOverlay);
 
@@ -242,7 +242,7 @@ export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
             title="Favorites"
             className={cn('relative inline-flex items-center justify-center rounded-full text-foreground/65 transition-colors hover:bg-foreground/[0.07] hover:text-foreground', btnSize)}
           >
-            <Star className={cn(hasSidePanel ? 'size-[15px]' : 'size-[17px]', favoritesCount > 0 && 'text-status-opening-soon')} strokeWidth={1.65} />
+            <Star className={cn(hasSidePanel ? 'size-[15px]' : 'size-[17px]', hasFavorites && 'text-status-opening-soon')} strokeWidth={1.65} />
           </motion.button>
 
           <motion.button
@@ -278,4 +278,4 @@ export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
       </div>
     </motion.header>
   );
-}
+});

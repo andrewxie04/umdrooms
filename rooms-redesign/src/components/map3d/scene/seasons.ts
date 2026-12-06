@@ -100,9 +100,16 @@ export interface SeasonsHandle {
   dispose(): void;
 }
 
+let cachedYear = -1;
+let cachedYearStartMs = 0;
+
 function dayOfYear(d: Date): number {
-  const start = new Date(d.getFullYear(), 0, 0);
-  return Math.floor((d.getTime() - start.getTime()) / 86400000);
+  const year = d.getFullYear();
+  if (year !== cachedYear) {
+    cachedYear = year;
+    cachedYearStartMs = new Date(year, 0, 0).getTime();
+  }
+  return Math.floor((d.getTime() - cachedYearStartMs) / 86400000);
 }
 
 /** Circular position between the two keys bracketing `day`. */
@@ -130,8 +137,8 @@ export function createSeasons(deps: SeasonsDeps): SeasonsHandle {
     | undefined;
   const areaAttr = deps.areasGeometry.getAttribute('color') as THREE.BufferAttribute | undefined;
 
-  const treeBase = treeAttr ? Float32Array.from(treeAttr.array as Float32Array) : null;
-  const areaBase = areaAttr ? Float32Array.from(areaAttr.array as Float32Array) : null;
+  const treeBase = treeAttr ? new Float32Array(treeAttr.array as Float32Array) : null;
+  const areaBase = areaAttr ? new Float32Array(areaAttr.array as Float32Array) : null;
 
   /** Per-vertex repaint weight for the merged areas mesh: grass fully, sport
    * a little less (it is already a deeper green), parking/everything else 0. */
@@ -163,24 +170,30 @@ export function createSeasons(deps: SeasonsDeps): SeasonsHandle {
   let started = false;
   let label = '';
   let lastApplied = -1;
+  let lastSampledDay = -1;
+  let cachedMix = { treeMix: 0, grassMix: 0, spread: 0, snow: 0 };
 
   const scratch = new THREE.Color();
   const target = { tree: new THREE.Color(), grass: new THREE.Color(), ground: new THREE.Color() };
 
   const sample = (): { treeMix: number; grassMix: number; spread: number; snow: number } => {
-    const { a, b, t } = bracket(dayOfYear(deps.now()));
+    const day = dayOfYear(deps.now());
+    if (day === lastSampledDay) return cachedMix;
+    lastSampledDay = day;
+    const { a, b, t } = bracket(day);
     // smoothstep so keyframes ease rather than corner
     const e = t * t * (3 - 2 * t);
     target.tree.set(a.tree).lerp(scratch.set(b.tree), e);
     target.grass.set(a.grass).lerp(scratch.set(b.grass), e);
     target.ground.set(a.ground).lerp(scratch.set(b.ground), e);
     label = e < 0.5 ? a.label : b.label;
-    return {
+    cachedMix = {
       treeMix: a.treeMix + (b.treeMix - a.treeMix) * e,
       grassMix: a.grassMix + (b.grassMix - a.grassMix) * e,
       spread: a.spread + (b.spread - a.spread) * e,
       snow: a.snow + (b.snow - a.snow) * e,
     };
+    return cachedMix;
   };
 
   /** Repaints both buffers from the current eased palette. */

@@ -5,7 +5,7 @@
 // renders in Now mode and a scheduled-time indicator in Schedule mode, with
 // hover/focus/tap tooltips clamped inside the card.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useCampusStore } from '@/lib/store';
 import type { RoomEntry } from '@/types/campus';
 import { cn } from '@/lib/utils';
@@ -13,6 +13,7 @@ import {
   formatDecimalHourLabel,
   formatHourTick,
   getCampusDecimalHour,
+  matchesDateKey,
   parseEventNames,
 } from './utils';
 
@@ -56,8 +57,7 @@ function useBusyBlocks(room: RoomEntry, activeDateKey: string): HourBlock[] {
     const events = Array.isArray(room.events) ? room.events : [];
     const blocks: HourBlock[] = [];
     for (const ev of events) {
-      const eventDatePart = String(ev?.date || '').split('T')[0];
-      if (eventDatePart !== activeDateKey || ev?.status !== 1) continue;
+      if (!matchesDateKey(ev?.date, activeDateKey) || ev?.status !== 1) continue;
       const start = parseFloat(ev?.time_start ?? '');
       const end = parseFloat(ev?.time_end ?? '');
       if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
@@ -91,8 +91,7 @@ function useLibCalAvailableBlocks(room: RoomEntry, activeDateKey: string): HourB
     if (!Array.isArray(rawBlocks)) return [];
     const blocks: HourBlock[] = [];
     for (const block of rawBlocks) {
-      const blockDatePart = String(block?.date || '').split('T')[0];
-      if (blockDatePart !== activeDateKey) continue;
+      if (!matchesDateKey(block?.date, activeDateKey)) continue;
       const start = Number(block?.time_start);
       const end = Number(block?.time_end);
       if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
@@ -119,11 +118,11 @@ function useCampusNowHour(live: boolean): number {
   return nowHour;
 }
 
-export function RoomTimeline({ room }: { room: RoomEntry }) {
+export const RoomTimeline = memo(function RoomTimeline({ room }: { room: RoomEntry }) {
   const activeDateKey = useCampusStore((s) => s.activeDateKey);
   const viewMode = useCampusStore((s) => s.viewMode);
-  const scheduleDurationMin = useCampusStore((s) => s.scheduleDurationMin);
-  const scheduleDate = useCampusStore((s) => s.scheduleDate);
+  const scheduleDurationMin = useCampusStore((s) => (s.viewMode === 'schedule' ? s.scheduleDurationMin : 0));
+  const scheduleDateMs = useCampusStore((s) => (s.viewMode === 'schedule' ? s.scheduleDate.getTime() : 0));
 
   const isLibCal = room.raw?.source === 'libcal';
   const busyBlocks = useBusyBlocks(room, activeDateKey);
@@ -131,7 +130,10 @@ export function RoomTimeline({ room }: { room: RoomEntry }) {
   const nowHour = useCampusNowHour(viewMode === 'now');
 
   const showNowLine = viewMode === 'now' && nowHour >= DAY_START && nowHour <= DAY_END;
-  const scheduleHour = getCampusDecimalHour(scheduleDate);
+  const scheduleHour = useMemo(
+    () => (viewMode === 'schedule' ? getCampusDecimalHour(new Date(scheduleDateMs)) : 0),
+    [viewMode, scheduleDateMs],
+  );
   const scheduleEndHour = scheduleHour + scheduleDurationMin / 60;
   const visibleScheduleStart = clampToDay(scheduleHour);
   const visibleScheduleEnd = clampToDay(scheduleEndHour);
@@ -198,6 +200,30 @@ export function RoomTimeline({ room }: { room: RoomEntry }) {
   }, [activeTooltip]);
 
   const blocks = isLibCal ? libcalBlocks : busyBlocks;
+  const renderedBlocks = useMemo(
+    () =>
+      blocks.map((block, i) => {
+        const id = `${isLibCal ? 'libcal' : 'busy'}-${i}`;
+        const title = isLibCal
+          ? 'Bookable slot'
+          : block.label
+            ? parseEventNames(block.label).join(', ')
+            : 'Busy';
+        const timeRange = `${formatDecimalHourLabel(block.start)} – ${formatDecimalHourLabel(block.end)}`;
+        const leftPct = toPct(block.start);
+        const widthPct = toPct(block.end) - leftPct;
+        return {
+          id,
+          title,
+          timeRange,
+          leftPct,
+          widthPct,
+          start: block.start,
+          end: block.end,
+        };
+      }),
+    [blocks, isLibCal],
+  );
 
   const showBlockTooltip = (
     id: string,
@@ -317,29 +343,20 @@ export function RoomTimeline({ room }: { room: RoomEntry }) {
           )}
 
           {/* Concentric bookable / busy blocks */}
-          {blocks.map((block, i) => {
-            const id = `${isLibCal ? 'libcal' : 'busy'}-${i}`;
-            const title = isLibCal
-              ? 'Bookable slot'
-              : block.label
-                ? parseEventNames(block.label).join(', ')
-                : 'Busy';
-            const timeRange = `${formatDecimalHourLabel(block.start)} – ${formatDecimalHourLabel(block.end)}`;
-            const leftPct = toPct(block.start);
-            const widthPct = toPct(block.end) - leftPct;
-            const isHovered = activeTooltip?.id === id;
+          {renderedBlocks.map((block) => {
+            const isHovered = activeTooltip?.id === block.id;
 
             return (
               <button
-                key={id}
+                key={block.id}
                 type="button"
-                onMouseEnter={(e) => showBlockTooltip(id, title, block.start, block.end, e.timeStamp)}
-                onFocus={(e) => showBlockTooltip(id, title, block.start, block.end, e.timeStamp)}
+                onMouseEnter={(e) => showBlockTooltip(block.id, block.title, block.start, block.end, e.timeStamp)}
+                onFocus={(e) => showBlockTooltip(block.id, block.title, block.start, block.end, e.timeStamp)}
                 onBlur={() => {
-                  if (activeIdRef.current === id) clearTooltip();
+                  if (activeIdRef.current === block.id) clearTooltip();
                 }}
-                onClick={(e) => handleBlockClick(id, title, block.start, block.end, e.timeStamp)}
-                aria-label={`${title} · ${timeRange}`}
+                onClick={(e) => handleBlockClick(block.id, block.title, block.start, block.end, e.timeStamp)}
+                aria-label={`${block.title} · ${block.timeRange}`}
                 className={cn(
                   'absolute inset-y-[2px] z-10 rounded-[6px] transition-[background-color,box-shadow,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/80',
                   isLibCal
@@ -348,8 +365,8 @@ export function RoomTimeline({ room }: { room: RoomEntry }) {
                   isHovered && 'ring-1 ring-black/15 dark:ring-white/25',
                 )}
                 style={{
-                  left: `${leftPct}%`,
-                  width: `max(4px, ${widthPct}%)`,
+                  left: `${block.leftPct}%`,
+                  width: `max(4px, ${block.widthPct}%)`,
                 }}
               />
             );
@@ -417,4 +434,4 @@ export function RoomTimeline({ room }: { room: RoomEntry }) {
       </div>
     </div>
   );
-}
+});

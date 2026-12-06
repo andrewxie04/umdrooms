@@ -38,6 +38,8 @@ export function signedArea(pts: THREE.Vector2[]): number {
   return s / 2;
 }
 
+const scratchLocal = { x: 0, z: 0 };
+
 /**
  * [lng, lat] ring -> shape-space Vector2s (x = east, y = north), deduped,
  * closure point removed, normalized to CCW so triangulated faces point up
@@ -45,12 +47,14 @@ export function signedArea(pts: THREE.Vector2[]): number {
  */
 export function ringToShapePoints(ring: [number, number][], proj: Projection): THREE.Vector2[] {
   const pts: THREE.Vector2[] = [];
-  for (const [lng, lat] of ring) {
-    const p = proj.toLocal(lng, lat);
-    const v = new THREE.Vector2(p.x, -p.z); // shape space: y = north
+  for (let i = 0; i < ring.length; i++) {
+    const [lng, lat] = ring[i];
+    const p = proj.toLocalInto(lng, lat, scratchLocal);
+    const vx = p.x;
+    const vy = -p.z; // shape space: y = north
     const last = pts[pts.length - 1];
-    if (last && Math.abs(last.x - v.x) < 0.05 && Math.abs(last.y - v.y) < 0.05) continue;
-    pts.push(v);
+    if (last && Math.abs(last.x - vx) < 0.05 && Math.abs(last.y - vy) < 0.05) continue;
+    pts.push(new THREE.Vector2(vx, vy));
   }
   while (pts.length > 1) {
     const first = pts[0];
@@ -82,7 +86,10 @@ export function withColor(geom: THREE.BufferGeometry, color: THREE.Color): THREE
 
 export function mergeAll(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   if (parts.length === 0) return new THREE.BufferGeometry();
-  return mergeGeometries(parts, false) ?? new THREE.BufferGeometry();
+  if (parts.length === 1) return parts[0];
+  const merged = mergeGeometries(parts, false) ?? new THREE.BufferGeometry();
+  for (let i = 0; i < parts.length; i++) parts[i].dispose();
+  return merged;
 }
 
 /** Shape-space footprint ring -> extruded solid, y-up world orientation. */

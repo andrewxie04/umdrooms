@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { DayPicker } from 'react-day-picker';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -13,7 +13,7 @@ function formatOffsetDayKey(offsetDays: number): { key: string; date: Date } {
   return { key, date: base };
 }
 
-export function SchedulePicker() {
+export const SchedulePicker = memo(function SchedulePicker() {
   const start = useCampusStore((s) => s.scheduleDate);
   const duration = useCampusStore((s) => s.scheduleDurationMin);
   const apply = useCampusStore((s) => s.setScheduleWindow);
@@ -28,8 +28,8 @@ export function SchedulePicker() {
   const setClock = (h: number, m: number) =>
     setTime(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
 
-  const proposed = campusDateTime(day, time);
-  const valid = Boolean(proposed && validSchedule(proposed, Number(minutes)));
+  const proposed = open ? campusDateTime(day, time) : null;
+  const valid = open ? Boolean(proposed && validSchedule(proposed, Number(minutes))) : false;
 
   const selectClass =
     'apple-recessed h-9 min-w-0 flex-1 rounded-[10px] px-2.5 text-[13px] font-medium tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40';
@@ -298,4 +298,4 @@ export function SchedulePicker() {
       </Dialog>
     </>
   );
-}
+});

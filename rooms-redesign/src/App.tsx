@@ -16,7 +16,7 @@ import { useInteriorStore } from './components/interior/store';
 const IribeInterior = lazy(() => import('./components/interior/IribeInterior'));
 import CampusMap3D from './components/map3d/CampusMap3D';
 import { AppShell, PanelRouter } from './components/shell';
-import { BootLoader } from './components/features';
+import { BootLoader } from './components/features/BootLoader';
 // Easter eggs (and the toast library they use) load after the app is up.
 const EasterEggs = lazy(() => import('./components/features/EasterEggs'));
 import { ErrorBoundary } from './components/common/ErrorBoundary';
@@ -89,7 +89,7 @@ export default function App() {
             <PanelRouter />
           </AppShell>
           <BootLoader />
-          <Suspense fallback={null}><EasterEggs /></Suspense>
+          {loadingStatus === 'ready' ? <Suspense fallback={null}><EasterEggs /></Suspense> : null}
         </div>
       </ErrorBoundary>
     </MotionConfig>

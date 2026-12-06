@@ -9,6 +9,7 @@
 //   - "as of" note in schedule mode so the time-awareness stays honest
 //   - walking directions + back, campus-wide fine print as a footnote
 
+import { memo } from 'react';
 import { ExternalLink, Info, Navigation } from 'lucide-react';
 import { campusFormat } from '@/lib/schedule';
 import { useCampusStore } from '@/lib/store';
@@ -33,16 +34,19 @@ function isParkingRecord(value: unknown): value is { status?: string; descriptio
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function ParkingPanel() {
-  const selected = useCampusStore((s) => s.selected);
-  const parking = useCampusStore((s) => s.parking);
+export const ParkingPanel = memo(function ParkingPanel() {
+  const isParking = useCampusStore((s) => s.selected?.kind === 'parking');
+  const lot = useCampusStore((s) =>
+    s.selected?.kind === 'parking'
+      ? s.parking.find((l) => String(l.id) === String(s.selected!.id))
+      : undefined,
+  );
   const viewMode = useCampusStore((s) => s.viewMode);
-  const scheduleDate = useCampusStore((s) => s.scheduleDate);
+  const scheduleDate = useCampusStore((s) => (s.viewMode === 'schedule' ? s.scheduleDate : null));
   const clearSelection = useCampusStore((s) => s.clearSelection);
 
-  if (selected?.kind !== 'parking') return null;
+  if (!isParking) return null;
 
-  const lot = parking.find((l) => String(l.id) === String(selected.id));
   const rawValue: unknown = lot?.raw;
   const raw = isParkingRecord(rawValue) ? rawValue : null;
   const meta = RAW_STATUS_META[String(raw?.status ?? '')] ?? {
@@ -60,7 +64,7 @@ export function ParkingPanel() {
           {/* Time-aware status */}
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={meta.status} label={meta.label} />
-            {viewMode === 'schedule' ? (
+            {viewMode === 'schedule' && scheduleDate ? (
               <span className="mac-subhead tabular-nums text-muted-foreground">
                 as of {campusFormat(scheduleDate, 'EEE, MMM d h:mm a')}
               </span>
@@ -132,6 +136,6 @@ export function ParkingPanel() {
       )}
     </PanelFrame>
   );
-}
+});
 
 export default ParkingPanel;

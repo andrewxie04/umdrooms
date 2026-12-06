@@ -62,9 +62,14 @@ interface MarkerRecord {
   /** Elements whose color follows the live status (dot / chip). */
   statusEls: HTMLElement[];
   labelEl: HTMLDivElement | null;
+  labelHalfWidth: number;
+  labelHidden: boolean;
   hidden: boolean;
   lastX?: number;
   lastY?: number;
+  lastStatus?: Status;
+  lastColor?: string;
+  lastSelected?: boolean;
   /** Screen-space separation for venues that share one mapped coordinate. */
   offsetX?: number;
 }
@@ -481,7 +486,8 @@ function createBuildingMarker(b: BuildingEntry, colors: Record<Status, string>):
   el.dataset.status = b.status;
   const dot = document.createElement('div');
   dot.className = 'm3d-dot';
-  dot.style.backgroundColor = colors[b.status];
+  const color = colors[b.status];
+  dot.style.backgroundColor = color;
   el.appendChild(dot);
   // Code-only pill — availability counts live in the sidebar, never on the
   // map (the `CODE · n/m open` pills cluttered campus-zoom views).
@@ -496,15 +502,22 @@ function createBuildingMarker(b: BuildingEntry, colors: Record<Status, string>):
     el,
     statusEls: [dot],
     labelEl: label,
+    labelHalfWidth: (b.code.length * 7 + 14) / 2,
+    labelHidden: false,
     hidden: true,
+    lastStatus: b.status,
+    lastColor: color,
+    lastSelected: false,
   };
 }
 
 function createDiningMarker(d: DiningHall, colors: Record<Status, string>): MarkerRecord {
   const el = makeWrapper('dining', d.id, d.name);
+  el.dataset.status = d.status;
   const chip = document.createElement('div');
   chip.className = 'm3d-chip m3d-dining';
-  chip.style.borderColor = colors[d.status];
+  const color = colors[d.status];
+  chip.style.borderColor = color;
   const isRetail = (d.raw as { kind?: string } | undefined)?.kind === 'retail';
   const img = document.createElement('img');
   img.src = `${BASE_URL}map-icons/${isRetail ? 'market-shop-emoji.png' : 'dining-hall-emoji.png'}`;
@@ -529,15 +542,22 @@ function createDiningMarker(d: DiningHall, colors: Record<Status, string>): Mark
     el,
     statusEls: [chip],
     labelEl: null,
+    labelHalfWidth: 0,
+    labelHidden: false,
     hidden: true,
+    lastStatus: d.status,
+    lastColor: color,
+    lastSelected: false,
   };
 }
 
 function createParkingMarker(p: ParkingLot, colors: Record<Status, string>): MarkerRecord {
   const el = makeWrapper('parking', p.id, p.name);
+  el.dataset.status = p.status;
   const chip = document.createElement('div');
   chip.className = 'm3d-chip m3d-parking';
-  chip.style.borderColor = colors[p.status];
+  const color = colors[p.status];
+  chip.style.borderColor = color;
   chip.textContent = 'P';
   el.appendChild(chip);
   return {
@@ -549,7 +569,12 @@ function createParkingMarker(p: ParkingLot, colors: Record<Status, string>): Mar
     el,
     statusEls: [chip],
     labelEl: null,
+    labelHalfWidth: 0,
+    labelHidden: false,
     hidden: true,
+    lastStatus: p.status,
+    lastColor: color,
+    lastSelected: false,
   };
 }
 
@@ -561,18 +586,29 @@ function refreshMarker(
   selected: boolean,
   colors: Record<Status, string>,
 ): void {
-  rec.el.dataset.status = status;
-  for (const el of rec.statusEls) {
-    if (el.classList.contains('m3d-dot')) {
-      el.style.backgroundColor = colors[status];
-    } else {
-      el.style.borderColor = colors[status];
+  if (rec.lastStatus !== status) {
+    rec.lastStatus = status;
+    rec.el.dataset.status = status;
+  }
+  const color = colors[status];
+  if (rec.lastColor !== color) {
+    rec.lastColor = color;
+    for (const el of rec.statusEls) {
+      if (el.classList.contains('m3d-dot')) {
+        el.style.backgroundColor = color;
+      } else {
+        el.style.borderColor = color;
+      }
     }
   }
   if (rec.labelEl && labelText != null && rec.labelEl.textContent !== labelText) {
     rec.labelEl.textContent = labelText;
+    rec.labelHalfWidth = (labelText.length * 7 + 14) / 2;
   }
-  rec.el.classList.toggle('m3d-selected', selected);
+  if (rec.lastSelected !== selected) {
+    rec.lastSelected = selected;
+    rec.el.classList.toggle('m3d-selected', selected);
+  }
 }
 
 /** Diffs the desired marker set (derived from the store) against the cached
@@ -612,7 +648,9 @@ function rebuildMarkers(
         const rec = createBuildingMarker(b, colors);
         rec.lat = mapped?.lat ?? b.lat;
         rec.lng = mapped?.lng ?? b.lng;
-        rec.el.classList.toggle('m3d-selected', selectedBuildingId === b.id);
+        const selected = selectedBuildingId === b.id;
+        rec.lastSelected = selected;
+        if (selected) rec.el.classList.add('m3d-selected');
         cache.set(key, rec);
         layer.appendChild(rec.el);
       }
@@ -631,7 +669,9 @@ function rebuildMarkers(
       refreshMarker(existing, d.status, null, sel?.kind === 'dining' && sel.id === d.id, colors);
     } else {
       const rec = createDiningMarker(d, colors);
-      rec.el.classList.toggle('m3d-selected', sel?.kind === 'dining' && sel.id === d.id);
+      const selected = sel?.kind === 'dining' && sel.id === d.id;
+      rec.lastSelected = selected;
+      if (selected) rec.el.classList.add('m3d-selected');
       cache.set(key, rec);
       layer.appendChild(rec.el);
     }
@@ -649,7 +689,9 @@ function rebuildMarkers(
       refreshMarker(existing, p.status, null, sel?.kind === 'parking' && sel.id === p.id, colors);
     } else {
       const rec = createParkingMarker(p, colors);
-      rec.el.classList.toggle('m3d-selected', sel?.kind === 'parking' && sel.id === p.id);
+      const selected = sel?.kind === 'parking' && sel.id === p.id;
+      rec.lastSelected = selected;
+      if (selected) rec.el.classList.add('m3d-selected');
       cache.set(key, rec);
       layer.appendChild(rec.el);
     }
@@ -665,16 +707,23 @@ function rebuildMarkers(
   // South Campus Dining Hall and South Campus Market have exactly the same
   // published point. Separate every co-located marker by a full tap target
   // so the later DOM element cannot intercept taps on the earlier one.
-  const coincident = new Map<string, MarkerRecord[]>();
+  const coincident = new Map<string, MarkerRecord | MarkerRecord[]>();
   for (const rec of cache.values()) {
+    rec.offsetX = 0;
     const point = `${rec.lat.toFixed(6)},${rec.lng.toFixed(6)}`;
-    const group = coincident.get(point) ?? [];
-    group.push(rec);
-    coincident.set(point, group);
+    const prev = coincident.get(point);
+    if (!prev) {
+      coincident.set(point, rec);
+    } else if (Array.isArray(prev)) {
+      prev.push(rec);
+    } else {
+      coincident.set(point, [prev, rec]);
+    }
   }
-  for (const group of coincident.values()) {
-    for (let index = 0; index < group.length; index++) {
-      group[index].offsetX = (index - (group.length - 1) / 2) * 44;
+  for (const entry of coincident.values()) {
+    if (!Array.isArray(entry)) continue;
+    for (let index = 0; index < entry.length; index++) {
+      entry[index].offsetX = (index - (entry.length - 1) / 2) * 44;
     }
   }
 }
@@ -947,14 +996,23 @@ export default function CampusMap3D() {
     // re-renders here — positions are written straight to translate3d.
     // Names and code pills are shown
     // only on the selected marker, keeping the unselected campus uncluttered.
-    let lastProjection: {
-      poseVersion: number;
-      width: number;
-      height: number;
-      safeLeft: number;
-      user: typeof userPosRef.current;
-      userEl: typeof userMarkerRef.current;
-    } | null = null;
+    const homeDist = 2600 * Math.pow(2, 15 - HOME_VIEW.zoom);
+    const scratchPose = { x: 0, z: 0, distance: 0, phi: 0, theta: 0 };
+    const scratchProjected = { x: 0, y: 0, visible: false };
+    let lastCompassPoseVersion = -1;
+    let lastCompassSelected: CampusStore['selected'] | undefined;
+    let hasLastProjection = false;
+    const lastProjection = {
+      poseVersion: -1,
+      width: 0,
+      height: 0,
+      safeLeft: 0,
+      user: null as typeof userPosRef.current,
+      userEl: null as typeof userMarkerRef.current,
+    };
+    let userHidden = true;
+    let userLastX = NaN;
+    let userLastY = NaN;
     const frame = () => {
       const h = handleRef.current;
       if (!h) return;
@@ -964,30 +1022,38 @@ export default function CampusMap3D() {
         setMapMoving(moving);
       }
       const state = useCampusStore.getState();
-      const pose = h.getPose();
-      const homeDist = 2600 * Math.pow(2, 15 - HOME_VIEW.zoom);
-      if (!homeXZRef.current && !state.selected) {
-        homeXZRef.current = { x: pose.x, z: pose.z };
-      }
-      const degDiff = (((pose.theta * 180) / Math.PI - HOME_VIEW.bearing + 540) % 360) - 180;
-      const panned = homeXZRef.current
-        ? Math.hypot(pose.x - homeXZRef.current.x, pose.z - homeXZRef.current.z) > 90
-        : false;
-      const awayFromHome =
-        state.selected != null ||
-        Math.abs(degDiff) > 4 ||
-        Math.abs(Math.log2(Math.max(1, pose.distance) / homeDist)) > 0.35 ||
-        panned;
-      if (awayFromHome !== showCompassRef.current) {
-        showCompassRef.current = awayFromHome;
-        setShowCompass(awayFromHome);
-      }
-      const bearingDeg = -((pose.theta * 180) / Math.PI);
-      const roundedDeg = Math.round(bearingDeg * 10) / 10;
-      if (roundedDeg !== compassDegRef.current) {
-        compassDegRef.current = roundedDeg;
-        if (compassIconRef.current) {
-          compassIconRef.current.style.transform = `rotate(${roundedDeg}deg)`;
+      const poseVersion = h.getPoseVersion();
+      if (poseVersion !== lastCompassPoseVersion || state.selected !== lastCompassSelected) {
+        lastCompassPoseVersion = poseVersion;
+        lastCompassSelected = state.selected;
+        if (h.getPoseInto) {
+          h.getPoseInto(scratchPose);
+        } else {
+          Object.assign(scratchPose, h.getPose());
+        }
+        if (!homeXZRef.current && !state.selected) {
+          homeXZRef.current = { x: scratchPose.x, z: scratchPose.z };
+        }
+        const degDiff = (((scratchPose.theta * 180) / Math.PI - HOME_VIEW.bearing + 540) % 360) - 180;
+        const panned = homeXZRef.current
+          ? Math.hypot(scratchPose.x - homeXZRef.current.x, scratchPose.z - homeXZRef.current.z) > 90
+          : false;
+        const awayFromHome =
+          state.selected != null ||
+          Math.abs(degDiff) > 4 ||
+          Math.abs(Math.log2(Math.max(1, scratchPose.distance) / homeDist)) > 0.35 ||
+          panned;
+        if (awayFromHome !== showCompassRef.current) {
+          showCompassRef.current = awayFromHome;
+          setShowCompass(awayFromHome);
+        }
+        const bearingDeg = -((scratchPose.theta * 180) / Math.PI);
+        const roundedDeg = Math.round(bearingDeg * 10) / 10;
+        if (roundedDeg !== compassDegRef.current) {
+          compassDegRef.current = roundedDeg;
+          if (compassIconRef.current) {
+            compassIconRef.current.style.transform = `rotate(${roundedDeg}deg)`;
+          }
         }
       }
       const mapWidth = viewportSize.width;
@@ -999,27 +1065,32 @@ export default function CampusMap3D() {
           : 16 + Math.min(352, mapWidth * 0.34)
         : 0;
       const safeLeft = panelRight + 8;
-      const poseVersion = h.getPoseVersion();
       const user = userPosRef.current;
       const userEl = userMarkerRef.current;
       // Exact version checks preserve even small camera movements without
       // allocating a pose object each frame.
-      if (!markersDirty && lastProjection &&
+      if (!markersDirty && hasLastProjection &&
           poseVersion === lastProjection.poseVersion &&
           mapWidth === lastProjection.width && mapHeight === lastProjection.height &&
           safeLeft === lastProjection.safeLeft &&
           user === lastProjection.user && userEl === lastProjection.userEl) return;
 
+      const narrow = mapWidth < 480;
       for (const rec of markersRef.current.values()) {
-        const p = h.project(rec.lng, rec.lat);
-        const x = p.x + (rec.offsetX ?? 0);
+        if (h.projectInto) {
+          h.projectInto(rec.lng, rec.lat, scratchProjected);
+        } else {
+          Object.assign(scratchProjected, h.project(rec.lng, rec.lat));
+        }
+        const x = scratchProjected.x + (rec.offsetX ?? 0);
+        const py = scratchProjected.y;
         const visualRadius = rec.kind === 'dining' ? 12 : rec.kind === 'parking' ? 10 : 6;
-        const toolbarInset = mapWidth < 480
-          ? p.y - visualRadius < 74 ? 250 : 8
-          : p.y - visualRadius < 260 ? 72 : 8;
-        const markerFits = p.visible && x - visualRadius >= safeLeft &&
+        const toolbarInset = narrow
+          ? py - visualRadius < 74 ? 250 : 8
+          : py - visualRadius < 260 ? 72 : 8;
+        const markerFits = scratchProjected.visible && x - visualRadius >= safeLeft &&
           x + visualRadius <= mapWidth - toolbarInset &&
-          p.y - visualRadius >= 8 && p.y + visualRadius <= mapHeight - 8;
+          py - visualRadius >= 8 && py + visualRadius <= mapHeight - 8;
         if (!markerFits) {
           if (!rec.hidden) {
             rec.el.style.display = 'none';
@@ -1033,22 +1104,25 @@ export default function CampusMap3D() {
           // Keep code pills wholly inside the exposed map. project() allows a
           // margin beyond the screen so the marker dot can enter smoothly,
           // but a half-visible code is distracting and hard to read.
-          const halfLabel = ((rec.labelEl.textContent?.length ?? 3) * 7 + 14) / 2;
-          const labelTop = p.y + 8;
-          const toolbarInset = mapWidth < 480
+          const halfLabel = rec.labelHalfWidth;
+          const labelTop = py + 8;
+          const labelToolbarInset = narrow
             ? labelTop < 74 ? 250 : 8
             : labelTop < 260 ? 72 : 8;
-          const fits = x - halfLabel >= safeLeft && x + halfLabel <= mapWidth - toolbarInset &&
+          const fits = x - halfLabel >= safeLeft && x + halfLabel <= mapWidth - labelToolbarInset &&
             labelTop >= 8 && labelTop + 18 <= mapHeight - 8;
-          const visibility = fits ? '' : 'hidden';
-          if (rec.labelEl.style.visibility !== visibility) rec.labelEl.style.visibility = visibility;
+          const nextHidden = !fits;
+          if (rec.labelHidden !== nextHidden) {
+            rec.labelHidden = nextHidden;
+            rec.labelEl.style.visibility = nextHidden ? 'hidden' : '';
+          }
         }
         if (rec.hidden) {
           rec.el.style.display = '';
           rec.hidden = false;
         }
         const rx = Math.round(x * 2) / 2;
-        const ry = Math.round(p.y * 2) / 2;
+        const ry = Math.round(py * 2) / 2;
         if (rx !== rec.lastX || ry !== rec.lastY) {
           rec.lastX = rx;
           rec.lastY = ry;
@@ -1057,20 +1131,47 @@ export default function CampusMap3D() {
       }
       if (userEl) {
         if (!user) {
-          userEl.style.display = 'none';
-        } else {
-          const p = h.project(user.lng, user.lat);
-          if (!p.visible) {
+          if (!userHidden) {
             userEl.style.display = 'none';
+            userHidden = true;
+            userLastX = NaN;
+            userLastY = NaN;
+          }
+        } else {
+          if (h.projectInto) {
+            h.projectInto(user.lng, user.lat, scratchProjected);
           } else {
-            userEl.style.display = '';
-            const rx = Math.round(p.x * 2) / 2;
-            const ry = Math.round(p.y * 2) / 2;
-            userEl.style.transform = `translate3d(${rx}px, ${ry}px, 0)`;
+            Object.assign(scratchProjected, h.project(user.lng, user.lat));
+          }
+          if (!scratchProjected.visible) {
+            if (!userHidden) {
+              userEl.style.display = 'none';
+              userHidden = true;
+              userLastX = NaN;
+              userLastY = NaN;
+            }
+          } else {
+            if (userHidden) {
+              userEl.style.display = '';
+              userHidden = false;
+            }
+            const rx = Math.round(scratchProjected.x * 2) / 2;
+            const ry = Math.round(scratchProjected.y * 2) / 2;
+            if (rx !== userLastX || ry !== userLastY) {
+              userLastX = rx;
+              userLastY = ry;
+              userEl.style.transform = `translate3d(${rx}px, ${ry}px, 0)`;
+            }
           }
         }
       }
-      lastProjection = { poseVersion, width: mapWidth, height: mapHeight, safeLeft, user, userEl };
+      hasLastProjection = true;
+      lastProjection.poseVersion = poseVersion;
+      lastProjection.width = mapWidth;
+      lastProjection.height = mapHeight;
+      lastProjection.safeLeft = safeLeft;
+      lastProjection.user = user;
+      lastProjection.userEl = userEl;
       markersDirty = false;
     };
 

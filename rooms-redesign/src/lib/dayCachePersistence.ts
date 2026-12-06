@@ -13,6 +13,8 @@ export interface DayRecord<T> {
 }
 
 let databasePromise: Promise<IDBDatabase | null> | null = null;
+let legacyClearedThisSession = false;
+let prunedThisSession = false;
 
 function database(): Promise<IDBDatabase | null> {
   if (databasePromise) return databasePromise;
@@ -25,7 +27,14 @@ function database(): Promise<IDBDatabase | null> {
           request.result.createObjectStore(STORE_NAME);
         }
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => {
+          db.close();
+          databasePromise = null;
+        };
+        resolve(db);
+      };
       request.onerror = () => resolve(null);
       request.onblocked = () => resolve(null);
     } catch {
@@ -36,6 +45,8 @@ function database(): Promise<IDBDatabase | null> {
 }
 
 function clearLegacyEntries(): void {
+  if (legacyClearedThisSession) return;
+  legacyClearedThisSession = true;
   try {
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const key = localStorage.key(i);
@@ -89,14 +100,17 @@ export async function persistDay<T>(dateKey: string, buildings: T[]): Promise<vo
       const store = tx.objectStore(STORE_NAME);
       const now = Date.now();
       store.put({ at: now, buildings } satisfies DayRecord<T>, dateKey);
-      const cursor = store.openCursor();
-      cursor.onsuccess = () => {
-        const row = cursor.result;
-        if (!row) return;
-        const record = row.value as DayRecord<T>;
-        if (row.key !== dateKey && now - record.at > STALE_TTL_MS) row.delete();
-        row.continue();
-      };
+      if (!prunedThisSession) {
+        prunedThisSession = true;
+        const cursor = store.openCursor();
+        cursor.onsuccess = () => {
+          const row = cursor.result;
+          if (!row) return;
+          const record = row.value as DayRecord<T>;
+          if (row.key !== dateKey && now - record.at > STALE_TTL_MS) row.delete();
+          row.continue();
+        };
+      }
       tx.oncomplete = () => { clearLegacyEntries(); resolve(); };
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();
