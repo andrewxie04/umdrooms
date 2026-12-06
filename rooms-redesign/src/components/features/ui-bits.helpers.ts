@@ -1,7 +1,12 @@
 // Non-React utilities shared by feature panels. Keeping them outside the component
 // module lets Fast Refresh update the panel components independently.
+import { useEffect } from 'react';
 import { format } from 'date-fns';
+import { fromZonedTime } from 'date-fns-tz';
 import { getDateKey } from '@/lib/availabilityData.js';
+import { CAMPUS_ZONE, campusFormat } from '@/lib/schedule';
+import { useCampusStore } from '@/lib/store';
+import { LANDSCAPE_SIDE_QUERY, SIDE_PANEL_QUERY } from '@/components/shell/layout';
 import type { Status } from '@/types/campus';
 
 // ---------------------------------------------------------------------------
@@ -25,7 +30,23 @@ export function shiftDateKey(dateKey: string, offsetDays: number): string {
 
 export function formatDateKeyLabel(dateKey: string): string {
   if (!dateKey) return '';
-  return format(parseDateKey(dateKey), 'EEE, MMM d');
+  const zoned = fromZonedTime(`${dateKey}T12:00:00`, CAMPUS_ZONE);
+  if (Number.isNaN(zoned.getTime())) {
+    return format(parseDateKey(dateKey), 'EEE, MMM d');
+  }
+  return campusFormat(zoned, 'EEE, MMM d');
+}
+
+/** Current UMD campus time (America/New_York) in decimal hours (0..24). */
+export function getCampusDecimalHour(now = new Date()): number {
+  const hhmm = campusFormat(now, 'HH:mm');
+  const [hStr, mStr] = hhmm.split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) {
+    return now.getHours() + now.getMinutes() / 60;
+  }
+  return h + m / 60;
 }
 
 /** LibCal datetimes arrive as "YYYY-MM-DD HH:mm:ss"; display them warmly. */
@@ -122,3 +143,43 @@ export const STATUS_DOT: Record<Status, string> = {
   unavailable: 'bg-status-unavailable',
   unknown: 'bg-status-unknown',
 };
+
+// ---------------------------------------------------------------------------
+// Keyboard dismissal (Escape) for secondary panels & sheets
+// ---------------------------------------------------------------------------
+
+export function useEscapeDismiss(enabled: boolean, onDismiss?: () => void): void {
+  useEffect(() => {
+    if (!enabled || !onDismiss) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (
+        useCampusStore.getState().browsePanelHidden &&
+        (window.matchMedia(SIDE_PANEL_QUERY).matches ||
+          window.matchMedia(LANDSCAPE_SIDE_QUERY).matches)
+      ) {
+        return;
+      }
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (
+        target &&
+        (target.matches('input, textarea, select, [contenteditable="true"]') ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (
+        document.querySelector(
+          '[role="dialog"][aria-modal="true"], [role="alertdialog"], dialog[open], [data-slot="dialog-content"], [data-state="open"][role="listbox"], [data-state="open"][role="menu"]'
+        )
+      ) {
+        return;
+      }
+      event.preventDefault();
+      onDismiss();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [enabled, onDismiss]);
+}

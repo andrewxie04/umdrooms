@@ -107,6 +107,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
     if (index >= 0) setSnapIndex(index);
   };
 
+  const isBrowseMode = !selected && !legendOpen && !favoritesOpen;
+
   const isSidePanel = isWideSidePanel || isLandscapeSidePanel;
 
   // Global ⌘\ / Ctrl+\ shortcut to toggle the desktop/landscape sidebar.
@@ -200,7 +202,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
               : landscapeBriefKind === 'residence'
                 ? 'h-[min(340px,calc(100dvh-1rem))]'
                 : 'h-[calc(100dvh-1rem)]'}`
-            : 'apple-glass-panel pointer-events-auto absolute left-4 top-4 flex max-h-[calc(100dvh-2rem)] w-[min(352px,34vw)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[24px]'}${browsePanelHidden ? ' pointer-events-none' : ''}`}
+            : `apple-glass-panel pointer-events-auto absolute left-4 top-4 flex ${isBrowseMode ? 'min-h-[min(460px,calc(100dvh-2rem))] ' : ''}max-h-[calc(100dvh-2rem)] w-[min(352px,34vw)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[24px]`}${browsePanelHidden ? ' pointer-events-none' : ''}`}
         >
           {children}
         </motion.aside>
@@ -221,7 +223,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
       >
         <DrawerContent
           aria-describedby={undefined}
-          className="mt-0 h-[100dvh] rounded-t-[24px] border-t border-black/[0.08] !bg-[#F7F7FA] pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_36px_rgba(0,0,0,0.18)] data-[vaul-drawer-direction=bottom]:max-h-[100dvh] dark:border-white/[0.12] dark:!bg-[#1C1C1E] dark:shadow-[0_-14px_44px_rgba(0,0,0,0.62)]"
+          className="mt-0 h-[100dvh] rounded-t-[24px] border-t border-black/[0.08] bg-[#F7F7FA] shadow-[0_-10px_36px_rgba(0,0,0,0.18)] data-[vaul-drawer-direction=bottom]:max-h-[100dvh] dark:border-white/[0.12] dark:bg-[#1C1C1E] dark:shadow-[0_-14px_44px_rgba(0,0,0,0.62)]"
           handle={
             <div className="relative flex h-11 shrink-0 items-center justify-center px-3">
               <span aria-hidden className="h-[5px] w-9 rounded-full bg-black/[0.20] dark:bg-white/[0.28]" />
@@ -271,7 +273,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             className="flex min-h-0 shrink-0 flex-col overflow-hidden"
             style={{
               display: snapIndex === MAP_STOP ? 'none' : undefined,
-              height: `calc(100dvh * ${snapPoints[snapIndex]} - 2.75rem - env(safe-area-inset-bottom))`,
+              height: `calc(100dvh * ${snapPoints[snapIndex]} - 2.75rem)`,
             }}
           >
             {children}

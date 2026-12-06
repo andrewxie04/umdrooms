@@ -212,7 +212,7 @@ export const RoomRow = memo(function RoomRow({
               isLibCal && 'max-[359px]:col-start-3 max-[359px]:row-start-2',
               isFavorite
                 ? 'text-status-opening-soon'
-                : 'text-muted-foreground/45 hover:text-muted-foreground sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100',
+                : 'text-muted-foreground/60 hover:text-muted-foreground sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100',
               expanded && !isFavorite && 'sm:opacity-100',
             )}
           >
@@ -339,8 +339,8 @@ function RoomDetailGrid({
   const noteLines = getRoomNoteLines(room);
 
   return (
-    <div className="apple-hairline mt-3 divide-y rounded-[10px] border bg-black/[0.025] dark:bg-white/[0.035]">
-      <div className="apple-hairline grid grid-cols-2 divide-x">
+    <div className="apple-hairline mt-3 divide-y divide-black/[0.09] rounded-[10px] border bg-black/[0.025] dark:divide-white/[0.11] dark:bg-white/[0.035]">
+      <div className="grid grid-cols-2 divide-x divide-black/[0.09] dark:divide-white/[0.11]">
         <div className="min-w-0 px-3 py-2">
           <span className="mac-caption block uppercase tracking-[0.04em] text-muted-foreground">
             Type
@@ -454,12 +454,13 @@ function RoomEventList({ room, isLibCal }: { room: RoomEntry; isLibCal: boolean 
         const rawEnd = Number(block?.time_end);
         if (!Number.isFinite(start) || !Number.isFinite(rawEnd)) return;
         const end = rawEnd <= start ? rawEnd + 24 : rawEnd;
+        const effectiveNowHour = end > 24 && nowHour < start ? nowHour + 24 : nowHour;
         out.push({
           key: `libcal-${idx}`,
           startLabel: formatDecimalHourLabel(start),
           endLabel: formatDecimalHourLabel(end),
           names: ['Available to reserve'],
-          isActive: isToday && nowHour >= start && nowHour < end,
+          isActive: isToday && effectiveNowHour >= start && effectiveNowHour < end,
         });
       });
     } else {

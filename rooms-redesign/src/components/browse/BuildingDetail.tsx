@@ -57,25 +57,48 @@ export function BuildingDetail() {
 
   const buildingCode = resolved?.building.code ?? null;
   const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const [detailScrolledState, setDetailScrolledState] = useState<{ code: string | null; scrolled: boolean }>({
     code: buildingCode,
     scrolled: false,
   });
   const detailScrolled = detailScrolledState.code === buildingCode && detailScrolledState.scrolled;
+
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [buildingCode]);
+
+  // Keep detailScrolled synced if filtering, mode switches, or reloads shrink
+  // the room list so scrollTop clamps back to 0 without firing onScroll.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const syncScroll = () => {
+      const next = el.scrollTop > 40;
+      setDetailScrolledState((prev) =>
+        prev.code === buildingCode && prev.scrolled === next
+          ? prev
+          : { code: buildingCode, scrolled: next },
+      );
+    };
+    const observer = new ResizeObserver(syncScroll);
+    observer.observe(el);
+    if (contentRef.current) observer.observe(contentRef.current);
+    return () => observer.disconnect();
+  }, [buildingCode]);
+
   // Iribe's panel offers "Enter building"; warm the walk-through meanwhile.
   useEffect(() => {
     if (buildingCode === 'IRB') prefetchIribeInterior();
   }, [buildingCode]);
 
   // Guarded Escape shortcut: step back to the building list when no modal,
-  // open menu/listbox, or editable control currently owns Escape.
+  // open menu/listbox, timeline tooltip, or editable control owns Escape.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (useCampusStore.getState().browsePanelHidden) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
       if (
         target &&
@@ -86,7 +109,7 @@ export function BuildingDetail() {
       }
       if (
         document.querySelector(
-          '[role="dialog"][aria-modal="true"], [role="alertdialog"], [data-slot="dialog-content"], [data-state="open"][role="listbox"], [data-state="open"][role="menu"]',
+          '[role="dialog"][aria-modal="true"], dialog[open], [role="alertdialog"], [data-slot="dialog-content"], [data-state="open"][role="listbox"], [data-state="open"][role="menu"], [data-timeline-tooltip]',
         )
       ) {
         return;
@@ -178,7 +201,7 @@ export function BuildingDetail() {
             : 'border-transparent bg-transparent',
         )}
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center justify-between gap-1.5 sm:gap-2">
           <BackRow onBack={clearSelection} />
           <span
             aria-hidden={!detailScrolled}
@@ -214,16 +237,17 @@ export function BuildingDetail() {
             >
               <Star className={cn('size-3.5', isFavorite && 'fill-current')} strokeWidth={1.65} />
             </Button>
-            <Button asChild variant="outline" size="sm" className="mac-callout h-8 rounded-full border-primary/35 bg-primary/[0.12] px-3 font-semibold text-primary hover:bg-primary/[0.18] hover:text-primary dark:bg-primary/[0.22] sm:h-7 sm:px-2.5">
+            <Button asChild variant="outline" size="sm" className="mac-callout h-8 shrink-0 whitespace-nowrap rounded-full border-primary/35 bg-primary/[0.12] px-2.5 font-semibold text-primary hover:bg-primary/[0.18] hover:text-primary dark:bg-primary/[0.22] min-[360px]:px-3 sm:h-7 sm:px-2.5">
               <a
                 href={getNavigationUrl(building.lat, building.lng)}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label={`Walking directions to ${building.name}`}
                 title="Walking directions"
+                className="inline-flex items-center gap-1 whitespace-nowrap"
               >
-                <Navigation className="size-3" strokeWidth={1.85} />
-                Directions
+                <Navigation className="size-3 shrink-0" strokeWidth={1.85} />
+                <span className="max-[359px]:sr-only">Directions</span>
               </a>
             </Button>
           </div>
@@ -243,121 +267,123 @@ export function BuildingDetail() {
         aria-label={`Details and rooms for ${building.name}`}
         tabIndex={0}
       >
-        <div className="apple-hairline border-b px-3.5 pb-3.5 pt-1.5 sm:px-4">
-          {building.code === 'IRB' && (
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.97 }}
-              transition={APPLE_SPRING_QUICK}
-              onClick={() => useInteriorStore.getState().enter()}
-              className="mb-3.5 flex h-9 w-full items-center justify-between rounded-[10px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] px-3.5 text-[13px] font-semibold text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.35),0_2px_6px_rgba(0,136,255,0.28)] transition-opacity hover:opacity-90"
-            >
-              Enter 3D building <span aria-hidden>↗</span>
-            </motion.button>
-          )}
-          <h2 className="mac-title1 text-foreground">
-            {building.name}
-          </h2>
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-            <span className="apple-recessed mac-caption inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-full px-2.5 font-semibold tracking-wide text-foreground">
-              {building.code}
-            </span>
-            {building.kind === 'library' && (
-              <span className="apple-recessed mac-caption inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-full px-2.5 text-foreground/85">
-                Library
-              </span>
-            )}
-            <span className="apple-recessed mac-caption inline-flex h-[22px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 tabular-nums">
-              <span className={cn('size-2 rounded-full', STATUS_DOT_CLASS[building.status])} aria-hidden />
-              <span className={cn('font-semibold', building.dataIssue ? 'text-foreground' : STATUS_TEXT_CLASS[building.status])}>
-                {building.dataIssue ? 'Limited data' : STATUS_LABEL[building.status]}
-              </span>
-              <span className="text-muted-foreground/60" aria-hidden>·</span>
-              <span className="text-foreground/85">{summary}</span>
-            </span>
-            {walkMinutes != null && (
-              <span className="apple-recessed mac-caption inline-flex h-[22px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 tabular-nums text-foreground/85">
-                <Footprints className="size-3" strokeWidth={1.75} aria-hidden />
-                {walkMinutes} min walk
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Full room list — all rooms stay visible, available first */}
-        <div className="space-y-2.5 px-3.5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] pt-3 sm:px-4 sm:pb-5">
-          {(building.dataIssueSource === 'classrooms' || building.dataIssueSource === 'both') && (
-            <div role="status" className="mac-callout flex items-center gap-3 rounded-[12px] border border-status-opening-soon/30 bg-status-opening-soon/10 px-3 py-2.5 font-normal text-foreground">
-              <p className="min-w-0 flex-1">
-                {dayFetchStatus === 'error'
-                  ? 'Classroom availability could not load. These room statuses are unknown.'
-                  : 'Checking classroom availability…'}
-              </p>
-              {dayFetchStatus === 'error' && (
-                <button type="button" onClick={retryDayData} className="mac-callout inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full px-2.5 font-semibold text-primary hover:bg-primary/10">
-                  <RefreshCw className="size-3.5" strokeWidth={1.75} /> Retry
-                </button>
-              )}
-            </div>
-          )}
-          {(building.dataIssueSource === 'library' || building.dataIssueSource === 'both') && (
-            <div role="status" className="mac-callout flex items-center gap-3 rounded-[12px] border border-status-opening-soon/30 bg-status-opening-soon/10 px-3 py-2.5 font-normal text-foreground">
-              <p className="min-w-0 flex-1">
-                {libcalStatus !== 'error'
-                  ? 'Checking library study rooms…'
-                  : 'Library study rooms could not load. The room list is incomplete.'}
-              </p>
-              {libcalStatus === 'error' && (
-                <button type="button" onClick={retryLibCal} className="mac-callout inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full px-2.5 font-semibold text-primary hover:bg-primary/10">
-                  <RefreshCw className="size-3.5" strokeWidth={1.75} /> Retry
-                </button>
-              )}
-            </div>
-          )}
-          <div className="flex items-center justify-between gap-2 px-1 pb-0.5 pt-1">
-            <p className="mac-section-header text-muted-foreground">Rooms in this building</p>
-            {canFilterAvailable && (
-              <button
+        <div ref={contentRef}>
+          <div className="apple-hairline border-b px-3.5 pb-3.5 pt-1.5 sm:px-4">
+            {building.code === 'IRB' && (
+              <motion.button
                 type="button"
-                onClick={() => setAvailabilityFilter(availabilityFilterKey, !onlyAvailable)}
-                aria-pressed={onlyAvailable}
-                aria-label={onlyAvailable ? 'Show all rooms' : 'Show available rooms only'}
-                className={cn(
-                  'h-7 shrink-0 rounded-full border px-2.5 text-[11px] font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
-                  onlyAvailable
-                    ? 'border-primary/40 bg-primary/[0.13] text-primary dark:bg-primary/[0.22]'
-                    : 'apple-recessed text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground',
-                )}
+                whileTap={{ scale: 0.97 }}
+                transition={APPLE_SPRING_QUICK}
+                onClick={() => useInteriorStore.getState().enter()}
+                className="mb-3.5 flex h-9 w-full items-center justify-between rounded-[10px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] px-3.5 text-[13px] font-semibold text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.35),0_2px_6px_rgba(0,136,255,0.28)] transition-opacity hover:opacity-90"
               >
-                {onlyAvailable ? `Show all ${sortedRooms.length}` : `Show ${availableRooms.length} available`}
-              </button>
+                Enter 3D building <span aria-hidden>↗</span>
+              </motion.button>
+            )}
+            <h2 className="mac-title1 break-words text-foreground">
+              {building.name}
+            </h2>
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <span className="apple-recessed mac-caption inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-full px-2.5 font-semibold tracking-wide text-foreground">
+                {building.code}
+              </span>
+              {building.kind === 'library' && (
+                <span className="apple-recessed mac-caption inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-full px-2.5 text-foreground/85">
+                  Library
+                </span>
+              )}
+              <span className="apple-recessed mac-caption inline-flex h-[22px] max-w-full shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 tabular-nums">
+                <span className={cn('size-2 shrink-0 rounded-full', STATUS_DOT_CLASS[building.status])} aria-hidden />
+                <span className={cn('font-semibold', building.dataIssue ? 'text-foreground' : STATUS_TEXT_CLASS[building.status])}>
+                  {building.dataIssue ? 'Limited data' : STATUS_LABEL[building.status]}
+                </span>
+                <span className="text-muted-foreground/60" aria-hidden>·</span>
+                <span className="truncate text-foreground/85">{summary}</span>
+              </span>
+              {walkMinutes != null && (
+                <span className="apple-recessed mac-caption inline-flex h-[22px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 tabular-nums text-foreground/85">
+                  <Footprints className="size-3" strokeWidth={1.75} aria-hidden />
+                  {walkMinutes} min walk
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Full room list — all rooms stay visible, available first */}
+          <div className="space-y-2.5 px-3.5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] pt-3 sm:px-4 sm:pb-5">
+            {(building.dataIssueSource === 'classrooms' || building.dataIssueSource === 'both') && (
+              <div role="status" className="mac-callout flex items-center gap-3 rounded-[12px] border border-status-opening-soon/30 bg-status-opening-soon/10 px-3 py-2.5 font-normal text-foreground">
+                <p className="min-w-0 flex-1">
+                  {dayFetchStatus === 'error'
+                    ? 'Classroom availability could not load. These room statuses are unknown.'
+                    : 'Checking classroom availability…'}
+                </p>
+                {dayFetchStatus === 'error' && (
+                  <button type="button" onClick={retryDayData} className="mac-callout inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full px-2.5 font-semibold text-primary hover:bg-primary/10">
+                    <RefreshCw className="size-3.5" strokeWidth={1.75} /> Retry
+                  </button>
+                )}
+              </div>
+            )}
+            {(building.dataIssueSource === 'library' || building.dataIssueSource === 'both') && (
+              <div role="status" className="mac-callout flex items-center gap-3 rounded-[12px] border border-status-opening-soon/30 bg-status-opening-soon/10 px-3 py-2.5 font-normal text-foreground">
+                <p className="min-w-0 flex-1">
+                  {libcalStatus !== 'error'
+                    ? 'Checking library study rooms…'
+                    : 'Library study rooms could not load. The room list is incomplete.'}
+                </p>
+                {libcalStatus === 'error' && (
+                  <button type="button" onClick={retryLibCal} className="mac-callout inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full px-2.5 font-semibold text-primary hover:bg-primary/10">
+                    <RefreshCw className="size-3.5" strokeWidth={1.75} /> Retry
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-2 px-1 pb-0.5 pt-1">
+              <p className="mac-section-header text-muted-foreground">Rooms in this building</p>
+              {canFilterAvailable && (
+                <button
+                  type="button"
+                  onClick={() => setAvailabilityFilter(availabilityFilterKey, !onlyAvailable)}
+                  aria-pressed={onlyAvailable}
+                  aria-label={onlyAvailable ? 'Show all rooms' : 'Show available rooms only'}
+                  className={cn(
+                    'h-7 shrink-0 rounded-full border px-2.5 text-[11px] font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                    onlyAvailable
+                      ? 'border-primary/40 bg-primary/[0.13] text-primary dark:bg-primary/[0.22]'
+                      : 'apple-recessed text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground',
+                  )}
+                >
+                  {onlyAvailable ? `Show all ${sortedRooms.length}` : `Show ${availableRooms.length} available`}
+                </button>
+              )}
+            </div>
+            {sortedRooms.length === 0 ? (
+              <div className="px-3 py-10 text-center">
+                <p className="mac-headline text-foreground">No room data yet</p>
+                <p className="mac-subhead mt-1 text-muted-foreground">
+                  {building.dataIssue === 'error'
+                    ? 'Try loading the room feed again.'
+                    : 'Rooms for this building will appear once availability loads.'}
+                </p>
+              </div>
+            ) : (
+              visibleRooms.map((room) => (
+                <RoomRow
+                  key={room.id}
+                  room={room}
+                  buildingCode={building.code}
+                  buildingName={building.name}
+                  expanded={expandedRoomId === room.id}
+                  selected={selectedRoom?.id === room.id}
+                  isFavorite={favoriteSet.has(roomFavKey(building.code, room.id))}
+                  onToggleExpand={handleToggleRoomExpand}
+                  onToggleFavorite={handleToggleRoomFavorite}
+                  onBook={handleBookRoom}
+                />
+              ))
             )}
           </div>
-          {sortedRooms.length === 0 ? (
-            <div className="px-3 py-10 text-center">
-              <p className="mac-headline text-foreground">No room data yet</p>
-              <p className="mac-subhead mt-1 text-muted-foreground">
-                {building.dataIssue === 'error'
-                  ? 'Try loading the room feed again.'
-                  : 'Rooms for this building will appear once availability loads.'}
-              </p>
-            </div>
-          ) : (
-            visibleRooms.map((room) => (
-              <RoomRow
-                key={room.id}
-                room={room}
-                buildingCode={building.code}
-                buildingName={building.name}
-                expanded={expandedRoomId === room.id}
-                selected={selectedRoom?.id === room.id}
-                isFavorite={favoriteSet.has(roomFavKey(building.code, room.id))}
-                onToggleExpand={handleToggleRoomExpand}
-                onToggleFavorite={handleToggleRoomFavorite}
-                onBook={handleBookRoom}
-              />
-            ))
-          )}
         </div>
       </div>
     </div>

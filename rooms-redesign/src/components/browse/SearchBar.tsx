@@ -86,6 +86,7 @@ export function SearchBar() {
   const isLandscapeSidePanel = useMediaQuery(LANDSCAPE_SIDE_QUERY);
   const hasSidePanel = useMediaQuery(SIDE_PANEL_QUERY);
   const compactDesktop = hasSidePanel && !isLandscapeSidePanel;
+  const isCoarsePointer = useMediaQuery('(pointer: coarse)');
   const buildings = useCampusStore((s) => s.buildings);
   const dining = useCampusStore((s) => s.dining);
   const parking = useCampusStore((s) => s.parking);
@@ -99,15 +100,10 @@ export function SearchBar() {
 
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [keyboardNav, setKeyboardNav] = useState(false);
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [activeResult, setActiveResult] = useState({ query: deferredSearchQuery, index: 0 });
-  const activeIndex = activeResult.query === deferredSearchQuery ? activeResult.index : 0;
-  const setActiveIndex = (next: number | ((previous: number) => number)) => {
-    setActiveResult({
-      query: deferredSearchQuery,
-      index: typeof next === 'function' ? next(activeIndex) : next,
-    });
-  };
+  const rawActiveIndex = activeResult.query === deferredSearchQuery ? activeResult.index : 0;
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -189,6 +185,15 @@ export function SearchBar() {
       flatResults: [...suggestedBuildings, ...suggestedResidences, ...suggestedPlaces, ...suggestedMap, ...rResults] as SearchResult[],
     };
   }, [buildings, dining, parking, deferredSearchQuery, activeDateKey, ready, hasSidePanel]);
+
+  const activeIndex = flatResults.length > 0 ? Math.min(rawActiveIndex, flatResults.length - 1) : 0;
+  const setActiveIndex = (next: number | ((previous: number) => number)) => {
+    setActiveResult({
+      query: deferredSearchQuery,
+      index: typeof next === 'function' ? next(activeIndex) : next,
+    });
+  };
+  const showActiveHighlight = !isCoarsePointer || keyboardNav;
 
   // Spotlight-grade global shortcut: Cmd/Ctrl+K or bare '/' (outside text inputs).
   useEffect(() => {
@@ -276,10 +281,12 @@ export function SearchBar() {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       if (!open && flatResults.length > 0) {
         setOpen(true);
+        setKeyboardNav(true);
         return;
       }
       if (flatResults.length === 0) return;
       event.preventDefault();
+      setKeyboardNav(true);
       const delta = event.key === 'ArrowDown' ? 1 : -1;
       setActiveIndex((prev) => (prev + delta + flatResults.length) % flatResults.length);
       return;
@@ -292,10 +299,13 @@ export function SearchBar() {
       return;
     }
     if (event.key === 'Escape') {
-      if (open) {
+      if (showDropdown) {
         event.preventDefault();
+        event.stopPropagation();
         setOpen(false);
       } else if (searchQuery) {
+        event.preventDefault();
+        event.stopPropagation();
         setSearchQuery('');
       }
     }
@@ -318,6 +328,8 @@ export function SearchBar() {
           onChange={(e) => {
             setSearchQuery(e.target.value);
             setOpen(true);
+            setKeyboardNav(false);
+            expandMobileSheet();
           }}
           onFocus={() => {
             setFocused(true);
@@ -334,10 +346,11 @@ export function SearchBar() {
           aria-expanded={showDropdown}
           aria-controls="rooms-search-results"
           aria-activedescendant={
-            showDropdown && flatResults[activeIndex] ? `search-result-${activeIndex}` : undefined
+            showDropdown && showActiveHighlight && flatResults[activeIndex] ? `search-result-${activeIndex}` : undefined
           }
           className={cn(
-            'apple-recessed h-9 w-full rounded-full pl-8 text-base text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground/80 focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60 sm:h-[30px] sm:text-[13px] sm:leading-[16px] sm:tracking-[-0.006em]',
+            'apple-recessed w-full rounded-full pl-8 text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground/80 focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60',
+            compactDesktop ? 'h-[30px] text-[13px] leading-[16px] tracking-[-0.006em]' : 'h-9 text-base',
             showShortcutBadge ? 'pr-14' : 'pr-9',
           )}
         />
@@ -356,9 +369,13 @@ export function SearchBar() {
             onClick={() => {
               setSearchQuery('');
               setOpen(false);
+              setKeyboardNav(false);
               inputRef.current?.focus();
             }}
-            className="group absolute right-1 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-primary"
+            className={cn(
+              'group absolute top-1/2 inline-flex -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-primary',
+              compactDesktop ? 'right-1 size-7' : 'right-0 size-9',
+            )}
           >
             <span className="inline-flex size-4 items-center justify-center rounded-full bg-foreground/25 text-background transition-colors group-hover:bg-foreground/40">
               <X className="size-2.5" strokeWidth={2.5} aria-hidden />
@@ -375,7 +392,7 @@ export function SearchBar() {
             exit={{ opacity: 0, y: -4, scale: 0.98 }}
             transition={APPLE_SPRING_QUICK}
             className={cn(
-              'apple-glass-hud absolute inset-x-3 top-full z-30 mt-2 flex max-h-80 flex-col overflow-hidden rounded-[16px] sm:inset-x-3.5',
+              'apple-glass-hud absolute inset-x-3 top-full z-30 mt-2 flex max-h-[min(20rem,calc(100dvh-9.5rem))] flex-col overflow-hidden rounded-[16px] sm:inset-x-3.5',
               isLandscapeSidePanel && '!inset-x-3 !max-h-[calc(100dvh-9.5rem)]',
             )}
           >
@@ -398,7 +415,7 @@ export function SearchBar() {
                   </p>
                   {buildingResults.map((result) => {
                     const index = flatResults.indexOf(result);
-                    const isActive = index === activeIndex;
+                    const isActive = showActiveHighlight && index === activeIndex;
                     const countText =
                       viewMode === 'all'
                         ? `${result.building.code} · ${result.building.totalRooms}`
@@ -412,11 +429,18 @@ export function SearchBar() {
                         data-result-index={index}
                         role="option"
                         aria-selected={isActive}
-                        onMouseEnter={() => setActiveIndex(index)}
+                        onPointerEnter={(e) => {
+                          if (e.pointerType !== 'touch') {
+                            setKeyboardNav(false);
+                            setActiveIndex(index);
+                          }
+                        }}
                         onClick={() => activate(result)}
                         className={cn(
                           'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left text-[13px] leading-[16px] transition-colors',
-                          isActive ? 'bg-primary text-primary-foreground' : 'text-foreground',
+                          isActive
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-foreground active:bg-foreground/[0.06] dark:active:bg-white/[0.08]',
                         )}
                       >
                         <Building2
@@ -457,7 +481,7 @@ export function SearchBar() {
                   </p>
                   {residenceResults.map((result) => {
                     const index = flatResults.indexOf(result);
-                    const isActive = index === activeIndex;
+                    const isActive = showActiveHighlight && index === activeIndex;
                     return (
                       <button
                         key={resultKey(result)}
@@ -465,11 +489,18 @@ export function SearchBar() {
                         data-result-index={index}
                         role="option"
                         aria-selected={isActive}
-                        onMouseEnter={() => setActiveIndex(index)}
+                        onPointerEnter={(e) => {
+                          if (e.pointerType !== 'touch') {
+                            setKeyboardNav(false);
+                            setActiveIndex(index);
+                          }
+                        }}
                         onClick={() => activate(result)}
                         className={cn(
                           'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left text-[13px] leading-[16px] transition-colors',
-                          isActive ? 'bg-primary text-primary-foreground' : 'text-foreground',
+                          isActive
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-foreground active:bg-foreground/[0.06] dark:active:bg-white/[0.08]',
                         )}
                       >
                         <House
@@ -501,7 +532,7 @@ export function SearchBar() {
                   </p>
                   {placeResults.map((result) => {
                     const index = flatResults.indexOf(result);
-                    const isActive = index === activeIndex;
+                    const isActive = showActiveHighlight && index === activeIndex;
                     const Icon = result.type === 'dining' ? UtensilsCrossed : CarFront;
                     return (
                       <button
@@ -510,11 +541,18 @@ export function SearchBar() {
                         data-result-index={index}
                         role="option"
                         aria-selected={isActive}
-                        onMouseEnter={() => setActiveIndex(index)}
+                        onPointerEnter={(e) => {
+                          if (e.pointerType !== 'touch') {
+                            setKeyboardNav(false);
+                            setActiveIndex(index);
+                          }
+                        }}
                         onClick={() => activate(result)}
                         className={cn(
                           'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left text-[13px] leading-[16px] transition-colors',
-                          isActive ? 'bg-primary text-primary-foreground' : 'text-foreground',
+                          isActive
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-foreground active:bg-foreground/[0.06] dark:active:bg-white/[0.08]',
                         )}
                       >
                         <Icon
@@ -555,7 +593,7 @@ export function SearchBar() {
                   </p>
                   {mapResults.map((result) => {
                     const index = flatResults.indexOf(result);
-                    const isActive = index === activeIndex;
+                    const isActive = showActiveHighlight && index === activeIndex;
                     return (
                       <button
                         key={resultKey(result)}
@@ -563,11 +601,18 @@ export function SearchBar() {
                         data-result-index={index}
                         role="option"
                         aria-selected={isActive}
-                        onMouseEnter={() => setActiveIndex(index)}
+                        onPointerEnter={(e) => {
+                          if (e.pointerType !== 'touch') {
+                            setKeyboardNav(false);
+                            setActiveIndex(index);
+                          }
+                        }}
                         onClick={() => activate(result)}
                         className={cn(
                           'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left text-[13px] leading-[16px] transition-colors',
-                          isActive ? 'bg-primary text-primary-foreground' : 'text-foreground',
+                          isActive
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-foreground active:bg-foreground/[0.06] dark:active:bg-white/[0.08]',
                         )}
                       >
                         <Building2
@@ -599,7 +644,7 @@ export function SearchBar() {
                   </p>
                   {roomResults.map((result) => {
                     const index = flatResults.indexOf(result);
-                    const isActive = index === activeIndex;
+                    const isActive = showActiveHighlight && index === activeIndex;
                     return (
                       <button
                         key={resultKey(result)}
@@ -607,11 +652,18 @@ export function SearchBar() {
                         data-result-index={index}
                         role="option"
                         aria-selected={isActive}
-                        onMouseEnter={() => setActiveIndex(index)}
+                        onPointerEnter={(e) => {
+                          if (e.pointerType !== 'touch') {
+                            setKeyboardNav(false);
+                            setActiveIndex(index);
+                          }
+                        }}
                         onClick={() => activate(result)}
                         className={cn(
                           'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left text-[13px] leading-[16px] transition-colors',
-                          isActive ? 'bg-primary text-primary-foreground' : 'text-foreground',
+                          isActive
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-foreground active:bg-foreground/[0.06] dark:active:bg-white/[0.08]',
                         )}
                       >
                         <DoorOpen

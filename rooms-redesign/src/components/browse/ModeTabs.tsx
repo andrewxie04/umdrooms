@@ -89,7 +89,7 @@ export function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
                 key={option.value}
                 value={option.value}
                 className={cn(
-                  'relative z-10 flex-1 rounded-full border-0 !bg-transparent text-[12px] leading-[15px] shadow-none transition-colors hover:!bg-transparent data-[state=on]:!bg-transparent data-[state=on]:!shadow-none',
+                  'relative z-10 flex-1 whitespace-nowrap rounded-full border-0 !bg-transparent text-[12px] leading-[15px] shadow-none transition-colors hover:!bg-transparent data-[state=on]:!bg-transparent data-[state=on]:!shadow-none',
                   compactPointerControls ? 'h-6' : 'h-8',
                   active ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground hover:text-foreground'
                 )}
@@ -192,7 +192,7 @@ export function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
             transition={APPLE_SPRING_GENTLE}
-            className="overflow-hidden"
+            className="-mx-0.5 overflow-hidden px-0.5 pb-0.5"
           >
             <Suspense fallback={<p className="text-xs text-muted-foreground">Loading planner…</p>}>
               <div className="space-y-2 pt-0.5"><SchedulePicker /></div>
@@ -250,7 +250,7 @@ export function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
             transition={APPLE_SPRING_GENTLE}
-            className="space-y-2 overflow-hidden pt-0.5"
+            className="-mx-0.5 space-y-2 overflow-hidden px-0.5 pb-0.5 pt-0.5"
           >
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="mr-1 min-w-12 text-[11px] font-semibold text-muted-foreground">Free for</span>
@@ -267,7 +267,7 @@ export function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
                       compactPointerControls ? 'h-7' : 'min-h-9',
                       active
                         ? 'border-primary/40 bg-primary/[0.13] text-primary dark:bg-primary/[0.22]'
-                        : 'apple-recessed text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground'
+                        : 'apple-recessed border-transparent text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground'
                     )}
                   >
                     {option.label}
@@ -290,7 +290,7 @@ export function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
                       compactPointerControls ? 'h-7' : 'min-h-9',
                       active
                         ? 'border-primary/40 bg-primary/[0.13] text-primary dark:bg-primary/[0.22]'
-                        : 'apple-recessed text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground'
+                        : 'apple-recessed border-transparent text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground'
                     )}
                   >
                     {option.label}

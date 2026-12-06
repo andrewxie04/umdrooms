@@ -50,6 +50,7 @@ export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
 
   const [layersOpen, setLayersOpen] = useState(false);
   const layersRef = useRef<HTMLDivElement>(null);
+  const layersBtnRef = useRef<HTMLButtonElement>(null);
   const menuOpen = layersOpen && !collapsed;
 
   useEffect(() => {
@@ -60,13 +61,21 @@ export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLayersOpen(false);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setLayersOpen(false);
+        layersBtnRef.current?.focus();
+      }
     };
+    const onScroll = () => setLayersOpen(false);
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('scroll', onScroll, true);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('scroll', onScroll, true);
     };
   }, [menuOpen]);
 
@@ -131,6 +140,7 @@ export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
         <div className="flex shrink-0 items-center gap-0.5">
           <div ref={layersRef} className="relative">
             <motion.button
+              ref={layersBtnRef}
               type="button"
               whileTap={{ scale: 0.90 }}
               transition={APPLE_SPRING_QUICK}
@@ -259,7 +269,6 @@ export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
               <span
                 aria-hidden
                 className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-status-available ring-1 ring-background"
-                title="Realtime sync on"
               />
             )}
           </motion.button>

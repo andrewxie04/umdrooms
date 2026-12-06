@@ -3,7 +3,7 @@
 // room.events. LibCal rooms: muted track with green bookable blocks from
 // raw.libcal.available_blocks. A glowing Apple Blue "now" indicator line
 // renders in Now mode and a scheduled-time indicator in Schedule mode, with
-// hover/focus tooltips clamped inside the card.
+// hover/focus/tap tooltips clamped inside the card.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useCampusStore } from '@/lib/store';
@@ -132,13 +132,56 @@ export function RoomTimeline({ room }: { room: RoomEntry }) {
 
   const showNowLine = viewMode === 'now' && nowHour >= DAY_START && nowHour <= DAY_END;
   const scheduleHour = getCampusDecimalHour(scheduleDate);
-  const scheduleEndHour = Math.min(DAY_END, scheduleHour + scheduleDurationMin / 60);
+  const scheduleEndHour = scheduleHour + scheduleDurationMin / 60;
+  const visibleScheduleStart = clampToDay(scheduleHour);
+  const visibleScheduleEnd = clampToDay(scheduleEndHour);
+  const showScheduleBand =
+    viewMode === 'schedule' && visibleScheduleEnd > visibleScheduleStart;
   const showScheduleLine =
     viewMode === 'schedule' && scheduleHour >= DAY_START && scheduleHour <= DAY_END;
 
   const trackRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
+  const activeIdRef = useRef<string | null>(null);
+  const openedAtRef = useRef<number>(0);
   const [activeTooltip, setActiveTooltip] = useState<ActiveTooltip | null>(null);
+
+  const clearTooltip = () => {
+    activeIdRef.current = null;
+    setActiveTooltip(null);
+  };
+
+  // Dismiss touch/click-opened tooltip when tapping outside or pressing Escape
+  // (without letting BuildingDetail step back while closing the tooltip).
+  useEffect(() => {
+    if (!activeTooltip) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (trackRef.current && !trackRef.current.contains(event.target as Node)) {
+        activeIdRef.current = null;
+        setActiveTooltip(null);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (
+        document.querySelector(
+          '[role="dialog"][aria-modal="true"], dialog[open], [role="alertdialog"], [data-slot="dialog-content"]',
+        )
+      ) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      activeIdRef.current = null;
+      setActiveTooltip(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [activeTooltip]);
 
   // Clamp the floating tooltip horizontally inside the track bounds without setState.
   useLayoutEffect(() => {
@@ -156,7 +199,17 @@ export function RoomTimeline({ room }: { room: RoomEntry }) {
 
   const blocks = isLibCal ? libcalBlocks : busyBlocks;
 
-  const showBlockTooltip = (id: string, title: string, start: number, end: number) => {
+  const showBlockTooltip = (
+    id: string,
+    title: string,
+    start: number,
+    end: number,
+    timeStamp: number,
+  ) => {
+    if (activeIdRef.current !== id) {
+      activeIdRef.current = id;
+      openedAtRef.current = timeStamp;
+    }
     setActiveTooltip({
       id,
       title,
@@ -165,11 +218,17 @@ export function RoomTimeline({ room }: { room: RoomEntry }) {
     });
   };
 
-  const handleBlockKeyDown = (event: React.KeyboardEvent) => {
-    if (event.key === 'Escape' && activeTooltip) {
-      event.preventDefault();
-      event.stopPropagation();
-      setActiveTooltip(null);
+  const handleBlockClick = (
+    id: string,
+    title: string,
+    start: number,
+    end: number,
+    timeStamp: number,
+  ) => {
+    if (activeIdRef.current === id && timeStamp - openedAtRef.current >= 300) {
+      clearTooltip();
+    } else {
+      showBlockTooltip(id, title, start, end, timeStamp);
     }
   };
 
@@ -178,18 +237,19 @@ export function RoomTimeline({ room }: { room: RoomEntry }) {
       <div
         ref={trackRef}
         className="relative"
-        onMouseLeave={() => setActiveTooltip(null)}
+        onMouseLeave={clearTooltip}
       >
         {/* Interactive floating tooltip (anchored above the track, horizontally clamped) */}
         {activeTooltip && (
           <div
             ref={tooltipRef}
             role="tooltip"
+            data-timeline-tooltip=""
             style={{
               left: `${Math.min(72, Math.max(28, activeTooltip.centerPct))}%`,
               transform: 'translateX(-50%)',
             }}
-            className="pointer-events-none absolute bottom-full z-30 mb-2 w-max max-w-[min(230px,100%)] rounded-[10px] border border-black/[0.08] bg-popover/95 px-2.5 py-1.5 shadow-[0_6px_20px_-4px_rgba(0,0,0,0.18),0_1px_4px_rgba(0,0,0,0.08)] backdrop-blur-xl dark:border-white/[0.14] dark:shadow-[0_10px_28px_-4px_rgba(0,0,0,0.55)]"
+            className="pointer-events-none absolute bottom-full z-30 mb-2 w-max max-w-[min(220px,100%)] rounded-[10px] border border-black/[0.08] bg-popover/95 px-2.5 py-1.5 shadow-[0_6px_20px_-4px_rgba(0,0,0,0.18),0_1px_4px_rgba(0,0,0,0.08)] backdrop-blur-xl dark:border-white/[0.14] dark:shadow-[0_10px_28px_-4px_rgba(0,0,0,0.55)]"
           >
             <p className="mac-callout line-clamp-2 font-semibold text-foreground">
               {activeTooltip.title}
@@ -232,22 +292,26 @@ export function RoomTimeline({ room }: { room: RoomEntry }) {
           </div>
 
           {/* Scheduled visit window band */}
-          {showScheduleLine && scheduleEndHour > scheduleHour && (
+          {showScheduleBand && (
             <button
               type="button"
-              onMouseEnter={() =>
-                showBlockTooltip('schedule-window', 'Your visit', scheduleHour, scheduleEndHour)
+              onMouseEnter={(e) =>
+                showBlockTooltip('schedule-window', 'Your visit', scheduleHour, Math.min(DAY_END, scheduleEndHour), e.timeStamp)
               }
-              onFocus={() =>
-                showBlockTooltip('schedule-window', 'Your visit', scheduleHour, scheduleEndHour)
+              onFocus={(e) =>
+                showBlockTooltip('schedule-window', 'Your visit', scheduleHour, Math.min(DAY_END, scheduleEndHour), e.timeStamp)
               }
-              onBlur={() => setActiveTooltip((curr) => (curr?.id === 'schedule-window' ? null : curr))}
-              onKeyDown={handleBlockKeyDown}
-              aria-label={`Your visit ${formatDecimalHourLabel(scheduleHour)} – ${formatDecimalHourLabel(scheduleEndHour)}`}
+              onBlur={() => {
+                if (activeIdRef.current === 'schedule-window') clearTooltip();
+              }}
+              onClick={(e) =>
+                handleBlockClick('schedule-window', 'Your visit', scheduleHour, Math.min(DAY_END, scheduleEndHour), e.timeStamp)
+              }
+              aria-label={`Your visit ${formatDecimalHourLabel(scheduleHour)} – ${formatDecimalHourLabel(Math.min(DAY_END, scheduleEndHour))}`}
               className="absolute inset-y-0 z-[5] border-r border-primary/45 bg-primary/[0.16] transition-colors hover:bg-primary/[0.24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary dark:bg-primary/[0.24]"
               style={{
-                left: `${toPct(scheduleHour)}%`,
-                width: `${Math.max(0.5, toPct(scheduleEndHour) - toPct(scheduleHour))}%`,
+                left: `${toPct(visibleScheduleStart)}%`,
+                width: `${Math.max(0.5, toPct(visibleScheduleEnd) - toPct(visibleScheduleStart))}%`,
               }}
             />
           )}
@@ -269,17 +333,12 @@ export function RoomTimeline({ room }: { room: RoomEntry }) {
               <button
                 key={id}
                 type="button"
-                onMouseEnter={() => showBlockTooltip(id, title, block.start, block.end)}
-                onFocus={() => showBlockTooltip(id, title, block.start, block.end)}
-                onBlur={() => setActiveTooltip((curr) => (curr?.id === id ? null : curr))}
-                onClick={() =>
-                  setActiveTooltip((curr) =>
-                    curr?.id === id
-                      ? null
-                      : { id, title, timeRange, centerPct: toPct((block.start + block.end) / 2) },
-                  )
-                }
-                onKeyDown={handleBlockKeyDown}
+                onMouseEnter={(e) => showBlockTooltip(id, title, block.start, block.end, e.timeStamp)}
+                onFocus={(e) => showBlockTooltip(id, title, block.start, block.end, e.timeStamp)}
+                onBlur={() => {
+                  if (activeIdRef.current === id) clearTooltip();
+                }}
+                onClick={(e) => handleBlockClick(id, title, block.start, block.end, e.timeStamp)}
                 aria-label={`${title} · ${timeRange}`}
                 className={cn(
                   'absolute inset-y-[2px] z-10 rounded-[6px] transition-[background-color,box-shadow,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/80',
@@ -346,7 +405,7 @@ export function RoomTimeline({ room }: { room: RoomEntry }) {
             </span>
           </>
         )}
-        {(showNowLine || showScheduleLine) && (
+        {(showNowLine || showScheduleLine || showScheduleBand) && (
           <span className="inline-flex items-center gap-1.5">
             <span className="size-2 rounded-full bg-primary" aria-hidden />
             {showNowLine ? 'Now' : 'Visit'}

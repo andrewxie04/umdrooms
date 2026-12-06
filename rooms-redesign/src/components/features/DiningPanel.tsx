@@ -12,7 +12,9 @@
 //   - external full-menu page link + walking directions
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { fromZonedTime } from 'date-fns-tz';
 import { ExternalLink, Navigation, UtensilsCrossed } from 'lucide-react';
+import { CAMPUS_ZONE, campusFormat } from '@/lib/schedule';
 import { useCampusStore } from '@/lib/store';
 import {
   fetchDiningHallsForDate,
@@ -91,12 +93,13 @@ function errorMessage(error: unknown, fallback: string): string {
 const EMPTY_MEALS: DiningMeal[] = [];
 
 interface BrowseState {
+  key: string;
   status: 'idle' | 'loading' | 'ready' | 'error';
   hall: DiningHallRecord | null;
   error: string | null;
 }
 
-const EMPTY_BROWSE: BrowseState = { status: 'idle', hall: null, error: null };
+const EMPTY_BROWSE: BrowseState = { key: '', status: 'idle', hall: null, error: null };
 
 function toContractStatus(displayStatus: string | null | undefined): Status {
   if (displayStatus === 'Available') return 'available';
@@ -108,6 +111,7 @@ export function DiningPanel() {
   const selected = useCampusStore((s) => s.selected);
   const dining = useCampusStore((s) => s.dining);
   const viewMode = useCampusStore((s) => s.viewMode);
+  const scheduleDate = useCampusStore((s) => s.scheduleDate);
   const activeDateKey = useCampusStore((s) => s.activeDateKey);
   const clearSelection = useCampusStore((s) => s.clearSelection);
 
@@ -118,80 +122,88 @@ export function DiningPanel() {
 
   // The store's hall record is only valid for its own dateKey (the active day).
   const storeDateKey: string = storeHall?.raw?.dateKey || activeDateKey;
+  const selectedId = isDining ? String(selected!.id) : null;
 
-  const [browseKey, setBrowseKey] = useState<string>('');
-  const [browse, setBrowse] = useState<BrowseState>(EMPTY_BROWSE);
-  const [mealName, setMealName] = useState<string>('');
-  const cacheRef = useRef(new Map<string, DiningHallRecord[]>());
+  const [browseSelection, setBrowseSelection] = useState<{ selectionId: string | null; key: string }>({
+    selectionId: selectedId,
+    key: storeDateKey,
+  });
+  const browseKey =
+    browseSelection.selectionId === selectedId ? browseSelection.key : storeDateKey;
+  const browseContextKey = `${selectedId ?? ''}:${browseKey}`;
+
+  const [cachedByDate, setCachedByDate] = useState<Record<string, DiningHallRecord[]>>({});
+  const [fetchError, setFetchError] = useState<{ key: string; message: string } | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+  const [mealSelection, setMealSelection] = useState<{ key: string; name: string }>({
+    key: '',
+    name: '',
+  });
   const requestRef = useRef(0);
 
-  // Reset browse state when the selected hall changes.
-  const selectedId = isDining ? String(selected!.id) : null;
-  useEffect(() => {
-    if (!selectedId) return;
-    setBrowseKey(storeHall?.raw?.dateKey || activeDateKey);
-    setBrowse(EMPTY_BROWSE);
-    setMealName('');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId]);
+  const browsingStoreDay = !browseKey || browseKey === storeDateKey;
+  const cachedList = !browsingStoreDay && browseKey ? cachedByDate[browseKey] : undefined;
 
   // Fetch menus when browsing a day other than the one backing the store hall.
   useEffect(() => {
-    if (!isDining || !browseKey || browseKey === storeDateKey) {
-      setBrowse(EMPTY_BROWSE);
+    if (!isDining || !selectedId || browsingStoreDay || !browseKey || cachedList) {
       return;
     }
-    const cached = cacheRef.current.get(browseKey);
-    if (cached) {
-      const hall =
-        cached.find((h) => String(h.id ?? h.name) === String(selected!.id)) || null;
-      setBrowse({
-        status: 'ready',
-        hall,
-        error: hall ? null : 'No dining data for this date.',
-      });
-      return;
-    }
+    const targetKey = `${selectedId}:${browseKey}`;
     const requestId = ++requestRef.current;
-    setBrowse({ status: 'loading', hall: null, error: null });
     fetchDiningHallsForDate(browseKey)
       .then((halls: unknown) => {
         if (requestRef.current !== requestId) return;
         const list = diningHalls(halls);
-        cacheRef.current.set(browseKey, list);
-        const hall =
-          list.find((h) => String(h.id ?? h.name) === String(selected!.id)) || null;
-        setBrowse({
-          status: 'ready',
-          hall,
-          error: hall ? null : 'No dining data for this date.',
-        });
+        setCachedByDate((prev) => ({ ...prev, [browseKey]: list }));
+        setFetchError((prev) => (prev?.key === targetKey ? null : prev));
       })
       .catch((err: unknown) => {
         if (requestRef.current !== requestId) return;
-        setBrowse({
-          status: 'error',
-          hall: null,
-          error: errorMessage(err, 'Could not load menus for that day.'),
+        setFetchError({
+          key: targetKey,
+          message: errorMessage(err, 'Could not load menus for that day.'),
         });
       });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [browseKey, isDining, storeDateKey, selectedId]);
+  }, [browseKey, browsingStoreDay, cachedList, isDining, retryCount, selectedId]);
 
-  const browsingStoreDay = !browseKey || browseKey === storeDateKey;
+  const browse: BrowseState = useMemo(() => {
+    if (!isDining || browsingStoreDay || !selectedId) return EMPTY_BROWSE;
+    if (cachedList) {
+      const hall = cachedList.find((h) => String(h.id ?? h.name) === selectedId) || null;
+      return {
+        key: browseContextKey,
+        status: 'ready',
+        hall,
+        error: hall ? null : 'No dining data for this date.',
+      };
+    }
+    if (fetchError?.key === browseContextKey) {
+      return {
+        key: browseContextKey,
+        status: 'error',
+        hall: null,
+        error: fetchError.message,
+      };
+    }
+    return { key: browseContextKey, status: 'loading', hall: null, error: null };
+  }, [browseContextKey, browsingStoreDay, cachedList, fetchError, isDining, selectedId]);
   const storeRawHall: unknown = storeHall?.raw;
   const rawHall: DiningHallRecord | null = browsingStoreDay
     ? isDiningHallRecord(storeRawHall) ? storeRawHall : null
     : browse.hall;
 
-  // Reference time: "now" only when viewing the active day in Now mode;
-  // otherwise noon of the browsed day (ported from legacy Sidebar.js).
+  // Reference time: "now" in Now mode, scheduleDate in Schedule mode for the
+  // active store day, or noon when browsing another date.
   const referenceDate = useMemo(() => {
     if (viewMode === 'now' && browsingStoreDay && storeDateKey === activeDateKey) {
       return new Date();
     }
-    return new Date(`${browseKey || activeDateKey}T12:00:00`);
-  }, [viewMode, browsingStoreDay, storeDateKey, activeDateKey, browseKey]);
+    if (viewMode === 'schedule' && browsingStoreDay) {
+      return scheduleDate;
+    }
+    return fromZonedTime(`${browseKey || activeDateKey}T12:00:00`, CAMPUS_ZONE);
+  }, [viewMode, browsingStoreDay, storeDateKey, activeDateKey, browseKey, scheduleDate]);
 
   const statusInfo = useMemo(
     () => (rawHall ? getDiningStatusInfo(rawHall, referenceDate) : null),
@@ -208,14 +220,15 @@ export function DiningPanel() {
     [rawHall]
   );
 
-  // Keep the selected meal valid for the browsed hall/date.
-  useEffect(() => {
-    if (!rawHall || isRetail) return;
-    setMealName((prev) => {
-      if (prev && meals.some((m) => m?.name === prev)) return prev;
-      return getRecommendedDiningMealName(rawHall, referenceDate) || meals[0]?.name || '';
-    });
+  const recommendedMealName = useMemo(() => {
+    if (!rawHall || isRetail) return '';
+    return getRecommendedDiningMealName(rawHall, referenceDate) || meals[0]?.name || '';
   }, [rawHall, isRetail, referenceDate, meals]);
+
+  const mealName =
+    mealSelection.key === browseContextKey && meals.some((m) => m?.name === mealSelection.name)
+      ? mealSelection.name
+      : recommendedMealName;
 
   const selectedMeal = meals.find((m) => m?.name === mealName) || null;
 
@@ -234,6 +247,11 @@ export function DiningPanel() {
                 status={toContractStatus(statusInfo.status)}
                 label={statusInfo.badgeLabel || 'Unknown'}
               />
+              {viewMode === 'schedule' && browsingStoreDay ? (
+                <span className="mac-subhead tabular-nums text-muted-foreground">
+                  as of {campusFormat(scheduleDate, 'EEE, MMM d h:mm a')}
+                </span>
+              ) : null}
               {statusInfo.summary ? (
                 <span className="mac-callout tabular-nums text-muted-foreground">{statusInfo.summary}</span>
               ) : null}
@@ -272,7 +290,8 @@ export function DiningPanel() {
                 dateKey={browseKey}
                 onChange={(key) => {
                   playSelectionHaptic();
-                  setBrowseKey(key);
+                  setFetchError(null);
+                  setBrowseSelection({ selectionId: selectedId, key });
                 }}
               />
               <div className="mt-2 space-y-2">
@@ -283,9 +302,8 @@ export function DiningPanel() {
                   <ErrorNote
                     message={browse.error}
                     onRetry={() => {
-                      cacheRef.current.delete(browseKey);
-                      setBrowse({ status: 'loading', hall: null, error: null });
-                      fetchAndCache(browseKey, cacheRef.current, requestRef, setBrowse, selectedId);
+                      setFetchError(null);
+                      setRetryCount((c) => c + 1);
                     }}
                   />
                 ) : null}
@@ -360,7 +378,7 @@ export function DiningPanel() {
               {meals.length ? (
                 <div className="mt-5">
                   <SectionHeader className="mb-1.5 mt-0 px-0.5">Meals</SectionHeader>
-                  <div className="apple-recessed inline-flex flex-wrap gap-1 rounded-[12px] p-1">
+                  <div className="apple-recessed flex w-fit max-w-full flex-wrap gap-1 rounded-[12px] p-1">
                     {meals.map((meal) => {
                       const active = selectedMeal?.name === meal?.name;
                       return (
@@ -370,7 +388,7 @@ export function DiningPanel() {
                           aria-pressed={active}
                           onClick={() => {
                             playSelectionHaptic();
-                            setMealName(meal?.name || '');
+                            setMealSelection({ key: browseContextKey, name: meal?.name || '' });
                           }}
                           className={cn(
                             'mac-callout rounded-[8px] px-3 py-1.5 transition-all',
@@ -400,21 +418,21 @@ export function DiningPanel() {
                           </div>
                           <div className="flex flex-wrap gap-1.5 pl-3.5">
                             {(Array.isArray(section?.items) ? section.items : []).map(
-                              (item) =>
+                              (item, itemIdx) =>
                                 item?.url ? (
                                   <a
-                                    key={`${section?.name}-${item?.name}`}
+                                    key={`${section?.name}-${item?.name}-${itemIdx}`}
                                     href={item.url}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="apple-recessed mac-subhead rounded-[8px] px-2.5 py-1 font-medium text-foreground/90 transition-colors hover:bg-primary/[0.12] hover:text-primary"
+                                    className="apple-recessed mac-subhead max-w-full break-words rounded-[8px] px-2.5 py-1 font-medium text-foreground/90 transition-colors hover:bg-primary/[0.12] hover:text-primary"
                                   >
                                     {item?.name}
                                   </a>
                                 ) : (
                                   <span
-                                    key={`${section?.name}-${item?.name}`}
-                                    className="apple-recessed mac-subhead rounded-[8px] px-2.5 py-1 text-foreground/85"
+                                    key={`${section?.name}-${item?.name}-${itemIdx}`}
+                                    className="apple-recessed mac-subhead max-w-full break-words rounded-[8px] px-2.5 py-1 text-foreground/85"
                                   >
                                     {item?.name}
                                   </span>
@@ -441,33 +459,6 @@ export function DiningPanel() {
       )}
     </PanelFrame>
   );
-}
-
-// Extracted so the retry button can re-run the fetch outside the effect.
-function fetchAndCache(
-  dateKey: string,
-  cache: Map<string, DiningHallRecord[]>,
-  requestRef: { current: number },
-  setBrowse: (s: BrowseState) => void,
-  selectedId: string | null
-) {
-  const requestId = ++requestRef.current;
-  fetchDiningHallsForDate(dateKey)
-    .then((halls: unknown) => {
-      if (requestRef.current !== requestId) return;
-      const list = diningHalls(halls);
-      cache.set(dateKey, list);
-      const hall = list.find((h) => String(h.id ?? h.name) === String(selectedId)) || null;
-      setBrowse({ status: 'ready', hall, error: hall ? null : 'No dining data for this date.' });
-    })
-    .catch((err: unknown) => {
-      if (requestRef.current !== requestId) return;
-      setBrowse({
-        status: 'error',
-        hall: null,
-        error: errorMessage(err, 'Could not load menus for that day.'),
-      });
-    });
 }
 
 export default DiningPanel;

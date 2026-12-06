@@ -12,6 +12,7 @@ import { playSelectionHaptic } from '@/lib/haptics.js';
 import type { Status } from '@/types/campus';
 import { buildingDataIssueLabel } from '@/components/browse/utils';
 import { CloseButton, EmptyState, StatusDot } from './ui-bits';
+import { useEscapeDismiss } from './ui-bits.helpers';
 
 interface ResolvedFavorite {
   key: string;
@@ -85,6 +86,10 @@ export function FavoritesView() {
 
   const items = resolveFavorites(favorites, buildings);
 
+  useEscapeDismiss(true, () => {
+    if (!useCampusStore.getState().legendOpen) setFavoritesOpen(false);
+  });
+
   const openItem = (item: ResolvedFavorite) => {
     playSelectionHaptic();
     if (item.missing) return;
@@ -104,7 +109,7 @@ export function FavoritesView() {
         </div>
         <CloseButton onClose={() => setFavoritesOpen(false)} label="Close favorites" />
       </div>
-      <div className="rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3.5 sm:px-4">
+      <div className="rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 pt-3.5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-4 sm:py-4">
         {!items.length ? (
           <EmptyState
             icon={<Star className="size-5" strokeWidth={1.75} />}
@@ -157,7 +162,7 @@ export function FavoritesView() {
                     playSelectionHaptic();
                     toggleFavorite(item.key);
                   }}
-                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,opacity] hover:bg-foreground/[0.08] hover:text-foreground focus-visible:opacity-100 sm:size-7 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 dark:hover:bg-white/[0.10]"
+                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,opacity] hover:bg-foreground/[0.08] hover:text-foreground focus-visible:opacity-100 sm:size-7 sm:[@media(hover:hover)]:opacity-0 sm:[@media(hover:hover)]:group-hover:opacity-100 sm:[@media(hover:hover)]:group-focus-within:opacity-100 dark:hover:bg-white/[0.10]"
                 >
                   <X className="size-3.5" strokeWidth={1.75} />
                 </button>

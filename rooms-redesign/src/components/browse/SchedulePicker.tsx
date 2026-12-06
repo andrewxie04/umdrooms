@@ -32,7 +32,7 @@ export function SchedulePicker() {
   const valid = Boolean(proposed && validSchedule(proposed, Number(minutes)));
 
   const selectClass =
-    'apple-recessed h-9 w-full rounded-[10px] px-2.5 text-[13px] font-medium tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40';
+    'apple-recessed h-9 min-w-0 flex-1 rounded-[10px] px-2.5 text-[13px] font-medium tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40';
 
   function edit() {
     const date = campusFormat(start, 'yyyy-MM-dd');
@@ -68,227 +68,232 @@ export function SchedulePicker() {
       </p>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="apple-glass-panel max-h-[90dvh] w-[calc(100%-2rem)] max-w-[400px] gap-3.5 overflow-y-auto rounded-[24px] p-5 sm:max-w-[400px]">
-          <div className="pr-7">
-            <DialogTitle className="mac-title2 text-foreground">Plan your visit</DialogTitle>
-            <DialogDescription className="mac-subhead mt-1 text-muted-foreground">
-              Choose when you’ll arrive and how long you need.
-            </DialogDescription>
-          </div>
+        <DialogContent
+          glass
+          className="apple-glass-panel flex max-h-[calc(100dvh-2rem)] max-w-[400px] flex-col gap-0 overflow-hidden rounded-[24px] p-0 sm:max-w-[400px]"
+        >
+          <div className="rooms-scroll flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto overscroll-contain p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:p-5">
+            <div className="pr-8">
+              <DialogTitle className="mac-title2 text-foreground">Plan your visit</DialogTitle>
+              <DialogDescription className="mac-subhead mt-1 text-muted-foreground">
+                Choose when you’ll arrive and how long you need.
+              </DialogDescription>
+            </div>
 
-          {/* Today / Tomorrow segmented quick buttons */}
-          <div
-            className="apple-recessed flex rounded-full p-[2px]"
-            role="group"
-            aria-label="Quick date selection"
-          >
-            {[0, 1].map((offset) => {
-              const { key, date } = formatOffsetDayKey(offset);
-              const isSelected = day === key;
-              return (
-                <button
-                  key={offset}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => {
-                    setDay(key);
-                    setMonth(date);
-                  }}
-                  className={cn(
-                    'h-7 flex-1 rounded-full text-[12px] leading-[15px] transition-colors',
-                    isSelected
-                      ? 'apple-segmented-thumb font-semibold text-foreground'
-                      : 'font-medium text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {offset === 0 ? 'Today' : 'Tomorrow'}
-                </button>
-              );
-            })}
-          </div>
-
-          <DayPicker
-            mode="single"
-            required
-            selected={new Date(`${day}T12:00:00`)}
-            month={month}
-            onMonthChange={setMonth}
-            onSelect={(date) => {
-              if (date) {
-                setDay(
-                  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`,
+            {/* Today / Tomorrow segmented quick buttons */}
+            <div
+              className="apple-recessed flex rounded-full p-[2px]"
+              role="group"
+              aria-label="Quick date selection"
+            >
+              {[0, 1].map((offset) => {
+                const { key, date } = formatOffsetDayKey(offset);
+                const isSelected = day === key;
+                return (
+                  <button
+                    key={offset}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setDay(key);
+                      setMonth(date);
+                    }}
+                    className={cn(
+                      'h-7 flex-1 rounded-full text-[12px] leading-[15px] transition-colors',
+                      isSelected
+                        ? 'apple-segmented-thumb font-semibold text-foreground'
+                        : 'font-medium text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {offset === 0 ? 'Today' : 'Tomorrow'}
+                  </button>
                 );
-              }
-            }}
-            className="apple-glass-card relative w-full rounded-[16px] p-3"
-            classNames={{
-              months: 'relative',
-              month: 'w-full',
-              month_caption: 'flex h-8 items-center justify-center mac-headline text-foreground',
-              nav: 'absolute inset-x-0 top-0 flex items-center justify-between',
-              button_previous:
-                'apple-recessed inline-flex size-7 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-foreground/[0.08] hover:text-foreground',
-              button_next:
-                'apple-recessed inline-flex size-7 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-foreground/[0.08] hover:text-foreground',
-              month_grid: 'mt-1.5 w-full table-fixed border-collapse',
-              weekday: 'h-7 text-center mac-caption text-muted-foreground',
-              day: 'p-0.5 text-center',
-              day_button:
-                'mx-auto flex size-8 items-center justify-center rounded-full text-[13px] font-medium tabular-nums transition-colors hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-primary',
-              today:
-                '[&_button]:font-semibold [&_button]:text-primary [&_button]:ring-1 [&_button]:ring-inset [&_button]:ring-primary/60',
-              selected:
-                '[&_button]:!bg-[#0088FF] [&_button]:!font-semibold [&_button]:!text-white [&_button]:!ring-0 [&_button]:shadow-[0_1px_4px_rgba(0,136,255,0.35)] [&_button:hover]:!bg-[#0088FF] dark:[&_button]:!bg-[#0091FF] dark:[&_button:hover]:!bg-[#0091FF]',
-              outside: '[&_button]:text-muted-foreground/40',
-              hidden: 'invisible',
-            }}
-            components={{
-              Chevron: ({ orientation }) =>
-                orientation === 'left' ? (
-                  <ChevronLeft className="size-4" strokeWidth={1.85} />
-                ) : (
-                  <ChevronRight className="size-4" strokeWidth={1.85} />
-                ),
-            }}
-          />
+              })}
+            </div>
 
-          {/* Time controls with segmented AM/PM pill toggle */}
-          <div className="space-y-1.5">
-            <p className="mac-section-header text-muted-foreground">Arrive at</p>
-            <div className="flex items-center gap-2">
-              <select
-                aria-label="Arrival hour"
-                value={hour % 12 || 12}
-                onChange={(e) =>
-                  setClock((Number(e.target.value) % 12) + (isPM ? 12 : 0), minute)
+            <DayPicker
+              mode="single"
+              required
+              selected={new Date(`${day}T12:00:00`)}
+              month={month}
+              onMonthChange={setMonth}
+              onSelect={(date) => {
+                if (date) {
+                  setDay(
+                    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`,
+                  );
                 }
-                className={selectClass}
-              >
-                {Array.from({ length: 12 }, (_, i) => i + 1).map((h) => (
-                  <option key={h} value={h}>
-                    {h}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Arrival minute"
-                value={minute}
-                onChange={(e) => setClock(hour, Number(e.target.value))}
-                className={selectClass}
-              >
-                {Array.from({ length: 60 }, (_, i) => i).map((m) => (
-                  <option key={m} value={m}>
-                    {String(m).padStart(2, '0')}
-                  </option>
-                ))}
-              </select>
+              }}
+              className="apple-glass-card relative w-full rounded-[16px] p-2.5 sm:p-3"
+              classNames={{
+                months: 'relative',
+                month: 'w-full',
+                month_caption: 'flex h-8 items-center justify-center mac-headline text-foreground',
+                nav: 'absolute inset-x-0 top-0 flex items-center justify-between',
+                button_previous:
+                  'apple-recessed inline-flex size-7 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-foreground/[0.08] hover:text-foreground',
+                button_next:
+                  'apple-recessed inline-flex size-7 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-foreground/[0.08] hover:text-foreground',
+                month_grid: 'mt-1.5 w-full table-fixed border-collapse',
+                weekday: 'h-7 text-center mac-caption text-muted-foreground',
+                day: 'p-0 text-center sm:p-0.5',
+                day_button:
+                  'mx-auto flex size-8 items-center justify-center rounded-full text-[13px] font-medium tabular-nums transition-colors hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-primary',
+                today:
+                  '[&_button]:font-semibold [&_button]:text-primary [&_button]:ring-1 [&_button]:ring-inset [&_button]:ring-primary/60',
+                selected:
+                  '[&_button]:!bg-[#0088FF] [&_button]:!font-semibold [&_button]:!text-white [&_button]:!ring-0 [&_button]:shadow-[0_1px_4px_rgba(0,136,255,0.35)] [&_button:hover]:!bg-[#0088FF] dark:[&_button]:!bg-[#0091FF] dark:[&_button:hover]:!bg-[#0091FF]',
+                outside: '[&_button]:text-muted-foreground/40',
+                hidden: 'invisible',
+              }}
+              components={{
+                Chevron: ({ orientation }) =>
+                  orientation === 'left' ? (
+                    <ChevronLeft className="size-4" strokeWidth={1.85} />
+                  ) : (
+                    <ChevronRight className="size-4" strokeWidth={1.85} />
+                  ),
+              }}
+            />
+
+            {/* Time controls with segmented AM/PM pill toggle */}
+            <div className="space-y-1.5">
+              <p className="mac-section-header text-muted-foreground">Arrive at</p>
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <select
+                  aria-label="Arrival hour"
+                  value={hour % 12 || 12}
+                  onChange={(e) =>
+                    setClock((Number(e.target.value) % 12) + (isPM ? 12 : 0), minute)
+                  }
+                  className={selectClass}
+                >
+                  {Array.from({ length: 12 }, (_, i) => i + 1).map((h) => (
+                    <option key={h} value={h}>
+                      {h}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Arrival minute"
+                  value={minute}
+                  onChange={(e) => setClock(hour, Number(e.target.value))}
+                  className={selectClass}
+                >
+                  {Array.from({ length: 60 }, (_, i) => i).map((m) => (
+                    <option key={m} value={m}>
+                      {String(m).padStart(2, '0')}
+                    </option>
+                  ))}
+                </select>
+                <div
+                  className="apple-recessed inline-flex h-9 shrink-0 items-center rounded-full p-[2px]"
+                  role="group"
+                  aria-label="Arrival AM or PM"
+                >
+                  {(['AM', 'PM'] as const).map((period) => {
+                    const active = (period === 'PM') === isPM;
+                    return (
+                      <button
+                        key={period}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          setClock((hour % 12) + (period === 'PM' ? 12 : 0), minute)
+                        }
+                        className={cn(
+                          'h-8 rounded-full px-2.5 text-[12px] leading-[15px] transition-colors sm:px-3',
+                          active
+                            ? 'apple-segmented-thumb font-semibold text-foreground'
+                            : 'font-medium text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        {period}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Duration input + cohesive presets */}
+            <div className="space-y-2">
+              <label className="mac-callout flex items-center justify-between gap-3 text-foreground">
+                <span>I need a space for</span>
+                <span className="flex items-center gap-2">
+                  <input
+                    aria-label="Visit duration in hours"
+                    type="number"
+                    min="0.25"
+                    max="12"
+                    step="0.25"
+                    value={minutes === '' ? '' : Number(minutes) / 60}
+                    onChange={(e) =>
+                      setMinutes(
+                        e.target.value === '' ? '' : String(Math.round(Number(e.target.value) * 60)),
+                      )
+                    }
+                    className="apple-recessed h-9 w-20 rounded-[10px] px-2.5 text-center text-[13px] font-medium tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                  <span className="mac-subhead text-muted-foreground">hours</span>
+                </span>
+              </label>
+
               <div
-                className="apple-recessed inline-flex h-9 shrink-0 items-center rounded-full p-[2px]"
+                className="apple-recessed flex rounded-full p-[2px]"
                 role="group"
-                aria-label="Arrival AM or PM"
+                aria-label="Visit duration presets"
               >
-                {(['AM', 'PM'] as const).map((period) => {
-                  const active = (period === 'PM') === isPM;
+                {[30, 60, 120, 180].map((n) => {
+                  const active = Number(minutes) === n;
                   return (
                     <button
-                      key={period}
+                      key={n}
                       type="button"
                       aria-pressed={active}
-                      onClick={() =>
-                        setClock((hour % 12) + (period === 'PM' ? 12 : 0), minute)
-                      }
+                      onClick={() => setMinutes(String(n))}
                       className={cn(
-                        'h-8 rounded-full px-3 text-[12px] leading-[15px] transition-colors',
+                        'h-7 flex-1 rounded-full text-[12px] tabular-nums transition-colors',
                         active
                           ? 'apple-segmented-thumb font-semibold text-foreground'
                           : 'font-medium text-muted-foreground hover:text-foreground',
                       )}
                     >
-                      {period}
+                      {n < 60 ? '30m' : `${n / 60}h`}
                     </button>
                   );
                 })}
               </div>
             </div>
-          </div>
 
-          {/* Duration input + cohesive presets */}
-          <div className="space-y-2">
-            <label className="mac-callout flex items-center justify-between gap-3 text-foreground">
-              <span>I need a space for</span>
-              <span className="flex items-center gap-2">
-                <input
-                  aria-label="Visit duration in hours"
-                  type="number"
-                  min="0.25"
-                  max="12"
-                  step="0.25"
-                  value={minutes === '' ? '' : Number(minutes) / 60}
-                  onChange={(e) =>
-                    setMinutes(
-                      e.target.value === '' ? '' : String(Number(e.target.value) * 60),
-                    )
-                  }
-                  className="apple-recessed h-9 w-20 rounded-[10px] px-2.5 text-center text-[13px] font-medium tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
-                <span className="mac-subhead text-muted-foreground">hours</span>
-              </span>
-            </label>
-
-            <div
-              className="apple-recessed flex rounded-full p-[2px]"
-              role="group"
-              aria-label="Visit duration presets"
+            <p
+              className="mac-subhead text-center tabular-nums text-muted-foreground"
+              role="status"
             >
-              {[30, 60, 120, 180].map((n) => {
-                const active = Number(minutes) === n;
-                return (
-                  <button
-                    key={n}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setMinutes(String(n))}
-                    className={cn(
-                      'h-7 flex-1 rounded-full text-[12px] tabular-nums transition-colors',
-                      active
-                        ? 'apple-segmented-thumb font-semibold text-foreground'
-                        : 'font-medium text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    {n < 60 ? '30m' : `${n / 60}h`}
-                  </button>
-                );
-              })}
-            </div>
+              {valid && proposed
+                ? `${campusFormat(proposed, 'EEE, MMM d')} · ${campusFormat(proposed, 'h:mm a')}–${campusFormat(scheduleEnd(proposed, Number(minutes)), 'h:mm a')} Eastern time`
+                : 'Choose 0.25–12 hours, ending before midnight on the same day.'}
+            </p>
+
+            <button
+              type="button"
+              disabled={!valid}
+              onClick={() => {
+                if (valid && proposed) {
+                  apply(proposed, Number(minutes));
+                  setOpen(false);
+                }
+              }}
+              className="flex h-10 shrink-0 w-full items-center justify-between rounded-[10px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] px-4 text-[13px] font-semibold text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.35),0_2px_8px_rgba(0,136,255,0.28)] transition-opacity hover:opacity-95 active:opacity-90 disabled:pointer-events-none disabled:opacity-40"
+            >
+              <span>Find a space</span>
+              <ArrowRight className="size-4" strokeWidth={1.85} />
+            </button>
+
+            <p className="mac-caption text-center text-muted-foreground">
+              Checks the full time window. Does not reserve a room.
+            </p>
           </div>
-
-          <p
-            className="mac-subhead text-center tabular-nums text-muted-foreground"
-            role="status"
-          >
-            {valid && proposed
-              ? `${campusFormat(proposed, 'EEE, MMM d')} · ${campusFormat(proposed, 'h:mm a')}–${campusFormat(scheduleEnd(proposed, Number(minutes)), 'h:mm a')} Eastern time`
-              : 'Choose 0.25–12 hours, ending before midnight on the same day.'}
-          </p>
-
-          <button
-            type="button"
-            disabled={!valid}
-            onClick={() => {
-              if (valid && proposed) {
-                apply(proposed, Number(minutes));
-                setOpen(false);
-              }
-            }}
-            className="flex h-10 w-full items-center justify-between rounded-[10px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] px-4 text-[13px] font-semibold text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.35),0_2px_8px_rgba(0,136,255,0.28)] transition-opacity hover:opacity-95 active:opacity-90 disabled:pointer-events-none disabled:opacity-40"
-          >
-            <span>Find a space</span>
-            <ArrowRight className="size-4" strokeWidth={1.85} />
-          </button>
-
-          <p className="mac-caption text-center text-muted-foreground">
-            Checks the full time window. Does not reserve a room.
-          </p>
         </DialogContent>
       </Dialog>
     </>

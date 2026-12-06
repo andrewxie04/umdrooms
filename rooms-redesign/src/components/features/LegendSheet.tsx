@@ -9,6 +9,7 @@ import { BookOpen, Car, GraduationCap, UtensilsCrossed } from 'lucide-react';
 import { useCampusStore } from '@/lib/store';
 import type { OverlayKind, Status } from '@/types/campus';
 import { CloseButton, SectionHeader, StatusDot } from './ui-bits';
+import { useEscapeDismiss } from './ui-bits.helpers';
 import { cn } from '@/lib/utils';
 
 const STATUS_ROWS: { status: Status; label: string; description: string }[] = [
@@ -90,6 +91,8 @@ export function LegendSheet() {
   const activeOverlays = useCampusStore((s) => s.activeOverlays);
   const setLegendOpen = useCampusStore((s) => s.setLegendOpen);
 
+  useEscapeDismiss(legendOpen, () => setLegendOpen(false));
+
   if (!legendOpen) return null;
 
   return (
@@ -102,7 +105,7 @@ export function LegendSheet() {
         <CloseButton onClose={() => setLegendOpen(false)} label="Close legend" />
       </div>
 
-      <div className="rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3.5 sm:px-4">
+      <div className="rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 pt-3.5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-4 sm:py-4">
         <SectionHeader className="mb-1.5 mt-0 px-0.5">Status Colors</SectionHeader>
         <div className="apple-glass-card divide-y divide-black/[0.06] rounded-[12px] dark:divide-white/[0.08]">
           {STATUS_ROWS.map((row) => (
@@ -165,10 +168,10 @@ export function LegendSheet() {
           {SHORTCUTS.map((shortcut) => (
             <div
               key={shortcut.label}
-              className="flex items-center justify-between gap-3 px-3 py-2"
+              className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
             >
-              <span className="mac-callout text-foreground">{shortcut.label}</span>
-              <span className="flex items-center gap-1">
+              <span className="mac-callout min-w-0 text-foreground">{shortcut.label}</span>
+              <span className="flex shrink-0 items-center gap-1">
                 {shortcut.keys.map((key, idx) => (
                   <span key={key} className="inline-flex items-center gap-1">
                     {idx > 0 ? (

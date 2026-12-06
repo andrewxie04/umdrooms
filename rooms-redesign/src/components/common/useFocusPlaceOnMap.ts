@@ -1,7 +1,7 @@
 import { useCampusStore } from '@/lib/store';
 import { playSelectionHaptic } from '@/lib/haptics.js';
 import { useShowMobileMap } from '@/components/shell/MobileSheetContext';
-import { SIDE_PANEL_QUERY } from '@/components/shell/layout';
+import { LANDSCAPE_SIDE_QUERY, SIDE_PANEL_QUERY } from '@/components/shell/layout';
 
 /** Reframe a selected place and uncover the map beside any details panel. */
 export function useFocusPlaceOnMap() {
@@ -11,7 +11,9 @@ export function useFocusPlaceOnMap() {
 
   return (lat: number, lng: number, zoom = 18, pitch = 37) => {
     playSelectionHaptic();
-    const sidePanel = window.matchMedia(SIDE_PANEL_QUERY).matches;
+    const sidePanel =
+      window.matchMedia(SIDE_PANEL_QUERY).matches ||
+      window.matchMedia(LANDSCAPE_SIDE_QUERY).matches;
     if (sidePanel) setBrowsePanelHidden(true);
     requestFlyTo({
       lat, lng, zoom, pitch,

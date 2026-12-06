@@ -12,7 +12,6 @@
 
 import { lazy, Suspense, useEffect } from 'react';
 import { MotionConfig } from 'framer-motion';
-import { LiquidGlassFilters } from './components/ui/LiquidGlassFilters';
 import { useInteriorStore } from './components/interior/store';
 const IribeInterior = lazy(() => import('./components/interior/IribeInterior'));
 import CampusMap3D from './components/map3d/CampusMap3D';
@@ -81,7 +80,6 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <LiquidGlassFilters />
       <ErrorBoundary>
         <div className="relative h-full w-full overflow-hidden bg-background text-foreground">
           <div className="absolute inset-0">

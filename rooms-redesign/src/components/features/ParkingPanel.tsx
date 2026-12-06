@@ -9,8 +9,8 @@
 //   - "as of" note in schedule mode so the time-awareness stays honest
 //   - walking directions + back, campus-wide fine print as a footnote
 
-import { format } from 'date-fns';
 import { ExternalLink, Info, Navigation } from 'lucide-react';
+import { campusFormat } from '@/lib/schedule';
 import { useCampusStore } from '@/lib/store';
 import { playSelectionHaptic } from '@/lib/haptics.js';
 import type { Status } from '@/types/campus';
@@ -62,7 +62,7 @@ export function ParkingPanel() {
             <StatusBadge status={meta.status} label={meta.label} />
             {viewMode === 'schedule' ? (
               <span className="mac-subhead tabular-nums text-muted-foreground">
-                as of {format(scheduleDate, 'EEE, MMM d h:mm a')}
+                as of {campusFormat(scheduleDate, 'EEE, MMM d h:mm a')}
               </span>
             ) : null}
           </div>
@@ -101,7 +101,7 @@ export function ParkingPanel() {
                   <div className="mac-section-header text-muted-foreground">
                     Location
                   </div>
-                  <div className="mac-body mt-1 leading-relaxed text-foreground/90">
+                  <div className="mac-body mt-1 break-words leading-relaxed text-foreground/90">
                     {description}
                   </div>
                 </div>
@@ -111,7 +111,7 @@ export function ParkingPanel() {
                   <div className="mac-section-header text-muted-foreground">
                     Rules
                   </div>
-                  <div className="mac-body mt-1 leading-relaxed tabular-nums text-foreground/90">
+                  <div className="mac-body mt-1 break-words leading-relaxed tabular-nums text-foreground/90">
                     {lot.statusText}
                   </div>
                 </div>

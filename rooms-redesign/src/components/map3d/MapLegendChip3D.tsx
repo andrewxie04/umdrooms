@@ -31,7 +31,7 @@ export default function MapLegendChip3D({ dimmed = false }: { dimmed?: boolean }
         <motion.div
           layout
           transition={APPLE_SPRING}
-          className={`apple-glass-hud overflow-hidden ${collapsed ? 'rounded-full' : 'rounded-[16px]'}`}
+          className={`apple-glass-hud overflow-hidden ${collapsed ? 'rounded-full' : `rounded-[16px] ${hasSidePanel ? '' : 'max-w-[calc(100vw-12.75rem)] sm:max-w-none'}`}`}
         >
           <motion.button
             type="button"

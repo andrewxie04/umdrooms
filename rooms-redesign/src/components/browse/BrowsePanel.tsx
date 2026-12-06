@@ -14,6 +14,8 @@ import { APPLE_SPRING } from '@/lib/motion';
 import { Button } from '@/components/ui/button';
 import { useCampusStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
+import { useMediaQuery } from '@/components/shell/useMediaQuery';
+import { LANDSCAPE_SIDE_QUERY, SIDE_PANEL_QUERY } from '@/components/shell/layout';
 import { AppHeader } from './AppHeader';
 import { SearchBar } from './SearchBar';
 import { ModeTabs } from './ModeTabs';
@@ -21,6 +23,9 @@ import { BuildingList } from './BuildingList';
 import { BuildingDetail } from './BuildingDetail';
 
 export function BrowsePanel() {
+  const isLandscapeSidePanel = useMediaQuery(LANDSCAPE_SIDE_QUERY);
+  const hasSidePanel = useMediaQuery(SIDE_PANEL_QUERY);
+  const compactDesktop = hasSidePanel && !isLandscapeSidePanel;
   const loading = useCampusStore((s) => s.loading);
   const selected = useCampusStore((s) => s.selected);
   const init = useCampusStore((s) => s.init);
@@ -49,7 +54,10 @@ export function BrowsePanel() {
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -12 }}
           transition={APPLE_SPRING}
-          className="flex min-h-0 flex-1 flex-col"
+          className={cn(
+            'flex min-h-0 flex-1 flex-col',
+            compactDesktop && 'min-h-[min(28rem,calc(100dvh-2rem))]',
+          )}
         >
           <AppHeader collapsed={collapsed} />
           {loading.status === 'error' ? (

@@ -38,6 +38,7 @@ import { HOME_VIEW, HOME_VIEW_2D } from './scene/home-view';
 import type { CampusSceneHandleV2, SceneTimeMode } from './scene/scene';
 import MapLegendChip3D from './MapLegendChip3D';
 import { LANDSCAPE_SIDE_QUERY, SIDE_PANEL_QUERY, mobileSelectionScreenY } from '@/components/shell/layout';
+import { useMediaQuery } from '@/components/shell/useMediaQuery';
 
 export { default as MapLegendChip3D } from './MapLegendChip3D';
 
@@ -107,8 +108,8 @@ const OVERLAY_CSS = `
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
   transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 180ms ease, box-shadow 200ms ease; }
 .m3d-layer.m3d-dark .m3d-dot { border-color: rgba(255, 255, 255, 0.92); }
-.m3d-marker[data-status="unavailable"]:not(.m3d-selected):not(:hover) .m3d-dot,
-.m3d-marker[data-status="unknown"]:not(.m3d-selected):not(:hover) .m3d-dot {
+.m3d-marker[data-status="unavailable"]:not(.m3d-selected):not(:focus-visible) .m3d-dot,
+.m3d-marker[data-status="unknown"]:not(.m3d-selected):not(:focus-visible) .m3d-dot {
   transform: scale(0.76); opacity: 0.56; }
 .m3d-marker[data-status="available"] .m3d-dot {
   box-shadow: 0 2px 8px rgba(52, 199, 89, 0.45); }
@@ -142,8 +143,8 @@ const OVERLAY_CSS = `
   .m3d-marker:hover { z-index: 20; }
   .m3d-marker:hover::after { opacity: 1; visibility: visible; transform: translate(-50%, -1px) scale(1);
     transition: opacity 150ms ease, transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), visibility 0s; }
-  .m3d-marker:hover .m3d-dot { transform: scale(1.22); opacity: 1; }
-  .m3d-marker:hover .m3d-chip { transform: scale(1.14); }
+  .m3d-layer .m3d-marker:hover .m3d-dot { transform: scale(1.22); opacity: 1; }
+  .m3d-layer .m3d-marker:hover .m3d-chip { transform: scale(1.14); }
 }
 .m3d-user { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
 .m3d-user-dot { width: 14px; height: 14px; border-radius: 9999px; background: #0088FF;
@@ -712,7 +713,12 @@ export default function CampusMap3D() {
   const showCompassRef = useRef(false);
   const compassIconRef = useRef<HTMLSpanElement | null>(null);
   const compassDegRef = useRef(0);
+  const setCompassIconRef = (el: HTMLSpanElement | null) => {
+    compassIconRef.current = el;
+    if (el) el.style.transform = `rotate(${compassDegRef.current}deg)`;
+  };
   const homeXZRef = useRef<{ x: number; z: number } | null>(null);
+  const hasSidePanelUI = useMediaQuery(SIDE_PANEL_QUERY);
   const darkMode = useCampusStore((s) => s.darkMode);
   const loadingStatus = useCampusStore((s) => s.loading.status);
 
@@ -1272,6 +1278,7 @@ export default function CampusMap3D() {
       userMarkerRef.current?.remove();
       userMarkerRef.current = null;
       handleRef.current = null;
+      compassDegRef.current = 0;
       handle?.dispose();
       for (const rec of markerRecords.values()) rec.el.remove();
       markerRecords.clear();
@@ -1323,12 +1330,6 @@ export default function CampusMap3D() {
   useEffect(() => {
     goHomeRef.current = goHome;
   });
-
-  useEffect(() => {
-    if (showCompass && compassIconRef.current) {
-      compassIconRef.current.style.transform = `rotate(${compassDegRef.current}deg)`;
-    }
-  }, [showCompass]);
 
   const zoomMap = (factor: number) => {
     const h = handleRef.current;
@@ -1419,7 +1420,7 @@ export default function CampusMap3D() {
                     title="Recenter map"
                     aria-label="Recenter map"
                   >
-                    <span ref={compassIconRef} className="inline-flex items-center justify-center">
+                    <span ref={setCompassIconRef} className="inline-flex items-center justify-center">
                       <Compass className="h-[14px] w-[14px]" strokeWidth={1.65} aria-hidden />
                     </span>
                   </motion.button>
@@ -1482,7 +1483,7 @@ export default function CampusMap3D() {
       <MapLegendChip3D dimmed={mapMoving} />
 
       {loadingStatus === 'idle' || loadingStatus === 'loading' ? (
-        <div className="pointer-events-none absolute left-3 top-3 z-10">
+        <div className={`pointer-events-none absolute left-3 z-10 ${hasSidePanelUI ? 'top-3' : 'top-14'}`}>
           <div className="apple-glass-hud flex items-center gap-2 rounded-full px-3.5 py-1.5">
             <span className="h-2 w-2 animate-pulse rounded-full bg-status-opening-soon" />
             <span className="text-[11px] font-medium text-muted-foreground">
@@ -1493,7 +1494,7 @@ export default function CampusMap3D() {
       ) : null}
 
       {loadingStatus === 'error' ? (
-        <div className="pointer-events-none absolute left-3 top-3 z-10">
+        <div className={`pointer-events-none absolute left-3 z-10 ${hasSidePanelUI ? 'top-3' : 'top-14'}`}>
           <div className="apple-glass-hud flex items-center gap-2 rounded-full px-3.5 py-1.5">
             <span className="h-2 w-2 rounded-full bg-status-unavailable" />
             <span className="text-[11px] font-medium text-muted-foreground">

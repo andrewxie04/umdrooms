@@ -104,15 +104,15 @@ const BuildingRow = memo(function BuildingRow({
         aria-pressed={isFavorite}
         onClick={() => onToggleFavorite(building.code)}
         className={cn(
-          'relative z-10 inline-flex size-8 shrink-0 items-center justify-center rounded-full transition-[colors,opacity] hover:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+          'relative z-10 inline-flex size-9 shrink-0 items-center justify-center rounded-full transition-[colors,opacity] hover:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:size-8',
           isFavorite
             ? 'text-status-opening-soon'
-            : 'text-muted-foreground/45 hover:text-muted-foreground sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100'
+            : 'text-muted-foreground/45 hover:text-muted-foreground [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100'
         )}
       >
         <Star className={cn('size-3.5', isFavorite && 'fill-current')} strokeWidth={1.65} />
       </button>
-      <ChevronRight className="pointer-events-none size-3 shrink-0 text-muted-foreground/45 transition-[transform,opacity] group-hover:translate-x-0.5 group-hover:text-muted-foreground sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100" strokeWidth={2.0} aria-hidden />
+      <ChevronRight className="pointer-events-none size-3 shrink-0 text-muted-foreground/45 transition-[transform,opacity] group-hover:translate-x-0.5 group-hover:text-muted-foreground [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100" strokeWidth={2.0} aria-hidden />
     </div>
   );
 });
@@ -137,12 +137,42 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
   const refreshDayData = useCampusStore((s) => s.refreshDayData);
 
   const scrolledRef = useRef(false);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const scrollContentRef = useRef<HTMLDivElement>(null);
   const [closedExpandedOverride, setClosedExpandedOverride] = useState<boolean | null>(null);
+
+  const syncScrolled = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const scrollSlack = el.scrollHeight - el.clientHeight;
+    // Require enough scroll slack (> 72px) before collapsing AppHeader so
+    // collapsing the ~48px header doesn't snap scrollTop straight back to 0.
+    const nextScrolled = scrolledRef.current
+      ? el.scrollTop > 8 && scrollSlack > 16
+      : el.scrollTop > 36 && scrollSlack > 72;
+    if (nextScrolled !== scrolledRef.current) {
+      scrolledRef.current = nextScrolled;
+      onScrolledChange?.(nextScrolled);
+    }
+  }, [onScrolledChange]);
+
   useEffect(() => {
     return () => {
       if (scrolledRef.current) onScrolledChange?.(false);
     };
   }, [onScrolledChange]);
+
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    const content = scrollContentRef.current;
+    if (!container || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => {
+      syncScrolled();
+    });
+    observer.observe(container);
+    if (content) observer.observe(content);
+    return () => observer.disconnect();
+  }, [syncScrolled, loadingStatus]);
 
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const normalizedQuery = normalizeSearchText(deferredSearchQuery);
@@ -238,6 +268,26 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
     return `${building.availableRooms}/${building.totalRooms} available`;
   }
 
+  const isEmpty = favoriteBuildings.length === 0 && otherBuildings.length === 0 &&
+    visiblePlaces.length === 0 && visibleResidences.length === 0 && visibleMapBuildings.length === 0;
+
+  // Campus-closed empty state (legacy Sidebar.js:2858-2876): in Now mode,
+  // when campus is closed and nothing is open, replace the list with the
+  // turtle banner + live countdown to doors-open.
+  const nothingOpen =
+    buildings.length === 0 || buildings.every((b) => (b.availableRooms ?? 0) === 0);
+  const closedSnapshot = !searching && campusClosed &&
+    libcalStatus === 'ready' && dayFetchStatus === 'ready' &&
+    (isEmpty || nothingOpen) ? campusClosed : null;
+  const isCampusClosedView = closedSnapshot !== null;
+
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (el) el.scrollTop = 0;
+    const rafId = window.requestAnimationFrame(syncScrolled);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [viewMode, normalizedQuery, isCampusClosedView, syncScrolled]);
+
   if (loadingStatus === 'idle' || loadingStatus === 'loading') {
     return (
       <div className="min-h-0 flex-1 space-y-1 overflow-hidden px-4 pb-4 pt-4 sm:px-5" aria-busy="true">
@@ -253,18 +303,6 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
       </div>
     );
   }
-
-  const isEmpty = favoriteBuildings.length === 0 && otherBuildings.length === 0 &&
-    visiblePlaces.length === 0 && visibleResidences.length === 0 && visibleMapBuildings.length === 0;
-
-  // Campus-closed empty state (legacy Sidebar.js:2858-2876): in Now mode,
-  // when campus is closed and nothing is open, replace the list with the
-  // turtle banner + live countdown to doors-open.
-  const nothingOpen =
-    buildings.length === 0 || buildings.every((b) => (b.availableRooms ?? 0) === 0);
-  const closedSnapshot = !searching && campusClosed &&
-    libcalStatus === 'ready' && dayFetchStatus === 'ready' &&
-    (isEmpty || nothingOpen) ? campusClosed : null;
 
   const groupUnavailable = !searching && viewMode !== 'all';
   const openOtherBuildings = groupUnavailable
@@ -293,15 +331,11 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
 
   return (
     <div
-      onScroll={(event) => {
-        const nextScrolled = event.currentTarget.scrollTop > 24;
-        if (nextScrolled !== scrolledRef.current) {
-          scrolledRef.current = nextScrolled;
-          onScrolledChange?.(nextScrolled);
-        }
-      }}
+      ref={scrollContainerRef}
+      onScroll={syncScrolled}
       className={cn('rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-2 sm:px-2.5 sm:pb-4', isLandscapeSidePanel && '!px-2 !pt-1')}
     >
+      <div ref={scrollContentRef}>
       {libcalStatus === 'error' && (
         <div role="status" className="mb-3 flex items-center gap-3 rounded-[12px] border border-status-opening-soon/30 bg-status-opening-soon/10 px-3 py-2.5 text-xs text-foreground">
           <p className="min-w-0 flex-1">Library study-room counts are temporarily unavailable.</p>
@@ -552,6 +586,7 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
           )}
         </>
       )}
+      </div>
     </div>
   );
 }

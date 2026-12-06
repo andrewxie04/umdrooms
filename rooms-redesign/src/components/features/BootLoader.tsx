@@ -46,11 +46,12 @@ export function BootLoader() {
 
   if (loading.status !== 'loading' && loading.status !== 'error') return null;
 
+  const isStalled = stalled && loading.status === 'loading';
   const percent = Math.round(Math.min(1, Math.max(0, loading.progress)) * 100);
   const tagline = TAGLINES[0];
 
   return (
-    <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-background px-6">
+    <div className="fixed inset-0 z-[100] flex flex-col items-center overflow-y-auto bg-background px-6 pt-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
       <style>{`
         @keyframes rooms-shimmer {
           0% { transform: translateX(-100%); }
@@ -61,58 +62,60 @@ export function BootLoader() {
         }
       `}</style>
 
-      {/* Authentic Campus Rooms macOS app icon + title */}
-      <div
-        aria-hidden
-        className="flex size-14 select-none items-center justify-center rounded-[15px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.45),0_10px_28px_-4px_rgba(0,136,255,0.44),0_2px_6px_rgba(0,136,255,0.22)]"
-      >
-        <MapPin className="size-7" strokeWidth={1.75} />
-      </div>
-      <h1 className="mac-title1 mt-4 select-none text-foreground">Campus Rooms</h1>
-      <p className="mac-body mt-1.5 text-center text-muted-foreground">{tagline}</p>
-
-      {loading.status === 'loading' ? (
-        <>
-          <div
-            className="apple-recessed relative mt-7 h-[3.5px] w-56 overflow-hidden rounded-full"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent}
-            aria-label="Loading campus data"
-          >
-            <div
-              className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out"
-              style={{ width: `${Math.max(4, percent)}%` }}
-            />
-            {stalled ? (
-              <div
-                className="rooms-shimmer-bar absolute inset-y-0 w-2/5 rounded-full bg-primary/40"
-                style={{ animation: 'rooms-shimmer 1.4s ease-in-out infinite' }}
-              />
-            ) : null}
-          </div>
-          <p className="mac-subhead mt-2.5 tabular-nums text-muted-foreground">
-            {stalled && percent === 0 ? 'Warming up campus data…' : `Loading campus data… ${percent}%`}
-          </p>
-        </>
-      ) : (
-        <div className="apple-glass-panel mt-7 flex w-full max-w-xs flex-col items-center gap-3 rounded-[22px] p-5 text-center">
-          <CloudOff className="size-6 text-status-unavailable" strokeWidth={1.75} />
-          <div>
-            <p className="mac-headline text-foreground">Couldn&rsquo;t load campus data</p>
-            <p className="mac-subhead mt-1 leading-relaxed text-muted-foreground">
-              {loading.error || 'Something went wrong while loading room availability.'}
-            </p>
-          </div>
-          <PrimaryButton onClick={() => void init()} className="w-full">
-            <RefreshCw className="size-3.5" strokeWidth={1.85} />
-            Retry
-          </PrimaryButton>
+      <div className="my-auto flex w-full flex-col items-center py-4">
+        {/* Authentic Campus Rooms macOS app icon + title */}
+        <div
+          aria-hidden
+          className="flex size-14 select-none items-center justify-center rounded-[15px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.45),0_10px_28px_-4px_rgba(0,136,255,0.44),0_2px_6px_rgba(0,136,255,0.22)]"
+        >
+          <MapPin className="size-7" strokeWidth={1.75} />
         </div>
-      )}
+        <h1 className="mac-title1 mt-4 select-none text-center text-foreground">Campus Rooms</h1>
+        <p className="mac-body mt-1.5 text-center text-muted-foreground">{tagline}</p>
 
-      <p className="mac-subhead absolute bottom-6 text-muted-foreground/75">
+        {loading.status === 'loading' ? (
+          <>
+            <div
+              className="apple-recessed relative mt-7 h-[3.5px] w-56 max-w-full overflow-hidden rounded-full"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent}
+              aria-label="Loading campus data"
+            >
+              <div
+                className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out"
+                style={{ width: `${Math.max(4, percent)}%` }}
+              />
+              {isStalled ? (
+                <div
+                  className="rooms-shimmer-bar absolute inset-y-0 w-2/5 rounded-full bg-primary/40"
+                  style={{ animation: 'rooms-shimmer 1.4s ease-in-out infinite' }}
+                />
+              ) : null}
+            </div>
+            <p className="mac-subhead mt-2.5 tabular-nums text-muted-foreground">
+              {isStalled && percent === 0 ? 'Warming up campus data…' : `Loading campus data… ${percent}%`}
+            </p>
+          </>
+        ) : (
+          <div className="apple-glass-panel mt-7 flex w-full max-w-xs flex-col items-center gap-3 rounded-[22px] p-5 text-center">
+            <CloudOff className="size-6 text-status-unavailable" strokeWidth={1.75} />
+            <div>
+              <p className="mac-headline text-foreground">Couldn&rsquo;t load campus data</p>
+              <p className="mac-subhead mt-1 leading-relaxed text-muted-foreground">
+                {loading.error || 'Something went wrong while loading room availability.'}
+              </p>
+            </div>
+            <PrimaryButton onClick={() => void init()} className="w-full">
+              <RefreshCw className="size-3.5" strokeWidth={1.85} />
+              Retry
+            </PrimaryButton>
+          </div>
+        )}
+      </div>
+
+      <p className="mac-subhead shrink-0 pt-3 text-center text-muted-foreground/75">
         University of Maryland · not an official UMD service
       </p>
     </div>

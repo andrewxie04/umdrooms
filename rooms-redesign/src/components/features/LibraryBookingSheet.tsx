@@ -50,8 +50,10 @@ import {
   formatLibCalDateTime,
   openWalkingDirections,
   sanitizeHtml,
+  shiftDateKey,
   todayKey,
 } from './ui-bits';
+import { getCampusDecimalHour } from './ui-bits.helpers';
 
 // ---------------------------------------------------------------------------
 // Types for the booking state machine (ported from legacy Sidebar.js)
@@ -440,12 +442,14 @@ export function LibraryBookingSheet() {
     [rawRoom]
   );
 
-  const isToday = browseKey === todayKey();
-  const nowDecimal = useMemo(() => {
-    const now = new Date();
-    return now.getHours() + now.getMinutes() / 60;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [browseKey, blocks.length]);
+  const currentTodayKey = todayKey();
+  const isToday = browseKey === currentTodayKey;
+  const isYesterday = browseKey === shiftDateKey(currentTodayKey, -1);
+  const [nowDecimal, setNowDecimal] = useState<number>(() => getCampusDecimalHour());
+  useEffect(() => {
+    const id = window.setInterval(() => setNowDecimal(getCampusDecimalHour()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // --- Booking flow actions (ported from legacy Sidebar.js) ---
 
@@ -672,12 +676,16 @@ export function LibraryBookingSheet() {
           {blocks.map((block, idx: number) => {
             const startDec = parseFloat(block.time_start ?? '');
             const endDec = parseFloat(block.time_end ?? '');
+            const startLabel = decimalToTimeString(block?.time_start);
+            const endLabel = decimalToTimeString(block?.time_end);
+            const wrapsMidnight = Number.isFinite(startDec) && Number.isFinite(endDec) && endDec <= startDec;
             const activeNow =
-              isToday &&
               Number.isFinite(startDec) &&
               Number.isFinite(endDec) &&
-              nowDecimal >= startDec &&
-              nowDecimal < (endDec <= startDec ? endDec + 24 : endDec);
+              ((isToday &&
+                nowDecimal >= startDec &&
+                nowDecimal < (wrapsMidnight ? endDec + 24 : endDec)) ||
+                (isYesterday && wrapsMidnight && nowDecimal < endDec));
             return (
               <div
                 key={`${block?.start ?? idx}`}
@@ -690,14 +698,13 @@ export function LibraryBookingSheet() {
               >
                 <div className="min-w-0">
                   <div className="mac-headline tabular-nums text-foreground">
-                    {decimalToTimeString(block?.time_start)} –{' '}
-                    {decimalToTimeString(block?.time_end)}
+                    {startLabel} – {endLabel}
                   </div>
                   <div className="mac-subhead mt-0.5 flex items-center gap-1.5">
                     {activeNow ? (
                       <>
                         <StatusDot status="available" className="size-1.5" />
-                        <span className="font-medium text-status-available">Available now</span>
+                        <span className="font-medium text-foreground">Available now</span>
                       </>
                     ) : (
                       <span className="text-muted-foreground">Available to reserve</span>
@@ -706,6 +713,11 @@ export function LibraryBookingSheet() {
                 </div>
                 <button
                   type="button"
+                  aria-label={
+                    IN_APP_BOOKING_ENABLED
+                      ? `Book ${startLabel} to ${endLabel}`
+                      : `Reserve ${startLabel} to ${endLabel} on LibCal`
+                  }
                   onClick={IN_APP_BOOKING_ENABLED ? () => startBooking(block) : openLibCal}
                   className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] px-3 text-[12px] font-semibold text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.35),0_1.5px_4px_rgba(0,136,255,0.28)] transition-[opacity,transform] hover:opacity-95 active:scale-[0.98]"
                 >
