@@ -108,6 +108,11 @@
   #root {
     height: 100%;
   }
+  html,
+  body {
+    overscroll-behavior: none;
+    touch-action: manipulation;
+  }
   html {
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", ui-sans-serif, system-ui, sans-serif;
     font-optical-sizing: auto;
@@ -375,6 +380,9 @@
   /* Native macOS overlay scrollbar: invisible at rest, subtle capsule thumb on hover. */
   .rooms-scroll {
     contain: layout style;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
     scrollbar-width: thin;
     scrollbar-color: transparent transparent;
   }

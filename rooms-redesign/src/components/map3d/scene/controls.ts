@@ -49,6 +49,7 @@ const MIN_PINCH_SPAN = 24; // very close fingers have an unstable angle
 const TWIST_THRESHOLD = THREE.MathUtils.degToRad(5);
 const MAX_TWIST_STEP = Math.PI / 4; // reject pointer swaps / crossings
 const MIN_EFFECTIVE_PHI = 0.02; // avoids a degenerate straight-down lookAt
+const CHILD_DRAG_CAPTURE_PX = 6; // wait for small drag before capturing child marker taps
 
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -68,7 +69,7 @@ export class MapControls {
   private cur: CameraPose = { x: 0, z: 0, distance: 1900, theta: 0, phi: 0.49 };
   private goal: CameraPose = { ...this.cur };
   private tween: { t: number; dur: number; arcBoost: number; from: CameraPose; to: CameraPose } | null = null;
-  private pointers = new Map<number, { x: number; y: number }>();
+  private pointers = new Map<number, { x: number; y: number; startX: number; startY: number; captured: boolean }>();
   private mode: 'none' | 'pan' | 'rotate' | 'pinch' = 'none';
   private pinchPrev: PinchMetrics | null = null;
   private twistPending = 0;
@@ -401,12 +402,37 @@ export class MapControls {
     this.rectDirty = true;
     this.cancelTween(); // user input cancels any flyTo
     if (this.pointers.size === 0) this.goal = { ...this.cur };
-    try {
-      this.dom.setPointerCapture(e.pointerId);
-    } catch {
-      /* pointer already gone */
+    const isDirectTarget =
+      e.target == null ||
+      e.target === this.dom ||
+      (typeof HTMLCanvasElement !== 'undefined' && e.target instanceof HTMLCanvasElement);
+    const shouldCaptureNow = isDirectTarget || this.pointers.size >= 1;
+    let captured = false;
+    if (shouldCaptureNow) {
+      for (const [id, ptr] of this.pointers) {
+        if (!ptr.captured) {
+          try {
+            this.dom.setPointerCapture(id);
+            ptr.captured = true;
+          } catch {
+            /* pointer already gone */
+          }
+        }
+      }
+      try {
+        this.dom.setPointerCapture(e.pointerId);
+        captured = true;
+      } catch {
+        /* pointer already gone */
+      }
     }
-    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    this.pointers.set(e.pointerId, {
+      x: e.clientX,
+      y: e.clientY,
+      startX: e.clientX,
+      startY: e.clientY,
+      captured,
+    });
     if (this.pointers.size === 1) {
       this.mode = e.button === 2 || e.ctrlKey || e.metaKey ? 'rotate' : 'pan';
     } else {
@@ -418,6 +444,17 @@ export class MapControls {
   private handlePointerMove = (e: PointerEvent): void => {
     const tracked = this.pointers.get(e.pointerId);
     if (!tracked) return;
+    if (this.mode === 'pan' && this.pointers.size === 1 && !tracked.captured) {
+      if (Math.hypot(e.clientX - tracked.startX, e.clientY - tracked.startY) < CHILD_DRAG_CAPTURE_PX) {
+        return;
+      }
+      try {
+        this.dom.setPointerCapture(e.pointerId);
+        tracked.captured = true;
+      } catch {
+        /* pointer already gone */
+      }
+    }
     const prevX = tracked.x;
     const prevY = tracked.y;
     const dx = e.clientX - prevX;

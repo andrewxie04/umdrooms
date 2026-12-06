@@ -77,10 +77,10 @@ interface MarkerRecord {
 const STYLE_ID = 'campus-map3d-overlay-styles';
 
 const OVERLAY_CSS = `
-.m3d-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 10; contain: layout style; }
+.m3d-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 10; contain: layout style; touch-action: none; }
 .m3d-marker { position: absolute; left: -20px; top: -20px; width: 40px; height: 40px;
   display: flex; align-items: center; justify-content: center; pointer-events: auto;
-  cursor: pointer; contain: layout style; border-radius: 9999px; outline: none; }
+  cursor: pointer; contain: layout style; border-radius: 9999px; outline: none; touch-action: none; }
 .m3d-marker:focus-visible { outline: 2px solid #0088FF; outline-offset: 1px; z-index: 20; }
 .m3d-marker.m3d-selected { z-index: 30; }
 .m3d-marker::after { content: attr(data-name); position: absolute; bottom: calc(100% + 6px);
@@ -684,6 +684,7 @@ function rebuildMarkers(
 // ---------------------------------------------------------------------------
 
 export default function CampusMap3D() {
+  const mapRootRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const layerRef = useRef<HTMLDivElement | null>(null);
   const handleRef = useRef<CampusSceneHandleV2 | null>(null);
@@ -1285,6 +1286,27 @@ export default function CampusMap3D() {
     };
   }, []);
 
+  // Prevent iOS Safari / mobile browser whole-page pinch-zoom gestures over the map.
+  useEffect(() => {
+    const preventGesture = (e: Event) => {
+      e.preventDefault();
+    };
+    const root = mapRootRef.current;
+    const preventMultiTouchScroll = (e: TouchEvent) => {
+      if (e.touches.length >= 2) e.preventDefault();
+    };
+    document.addEventListener('gesturestart', preventGesture, { passive: false });
+    document.addEventListener('gesturechange', preventGesture, { passive: false });
+    document.addEventListener('gestureend', preventGesture, { passive: false });
+    root?.addEventListener('touchmove', preventMultiTouchScroll, { passive: false });
+    return () => {
+      document.removeEventListener('gesturestart', preventGesture);
+      document.removeEventListener('gesturechange', preventGesture);
+      document.removeEventListener('gestureend', preventGesture);
+      root?.removeEventListener('touchmove', preventMultiTouchScroll);
+    };
+  }, []);
+
   // -- controls ---------------------------------------------------------------
   /** The modeled campus stays visible in both camera pitches. */
   const toggleTilt = () => {
@@ -1344,14 +1366,16 @@ export default function CampusMap3D() {
 
   // -- render ------------------------------------------------------------------
   return (
-    <div className="relative h-full w-full overflow-hidden">
+    <div ref={mapRootRef} className="relative h-full w-full touch-none overflow-hidden">
       {/* Inline style is required (same lesson as the old mapbox map): an
           external stylesheet could silently override a class-based position
-          and collapse the container height. */}
-      <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
-
-      {/* HTML marker overlay (markers themselves are pointer-events-auto) */}
-      <div ref={layerRef} className="m3d-layer" />
+          and collapse the container height. Nesting m3d-layer inside
+          containerRef ensures two-finger pinch and pan work even when a finger
+          starts over an HTML marker. */}
+      <div ref={containerRef} style={{ position: 'absolute', inset: 0, touchAction: 'none' }}>
+        {/* HTML marker overlay (markers themselves are pointer-events-auto) */}
+        <div ref={layerRef} className="m3d-layer" />
+      </div>
 
       {sceneState === 'loading' ? (
         <div className={`m3d-shimmer${darkMode ? ' m3d-shimmer-dark' : ''}`}>
@@ -1387,7 +1411,7 @@ export default function CampusMap3D() {
       ) : null}
 
       {sceneState === 'ready' ? (
-        <div className="absolute right-4 top-4 z-20 flex flex-col items-end gap-2 opacity-95 transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100 max-[479px]:right-3 max-[479px]:top-[max(0.75rem,env(safe-area-inset-top))]">
+        <div className="absolute right-4 top-4 z-20 flex touch-none flex-col items-end gap-2 opacity-95 transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100 max-[479px]:right-3 max-[479px]:top-[max(0.75rem,env(safe-area-inset-top))]">
           <div className="apple-glass-hud flex flex-col items-center rounded-full p-[3px]">
             <motion.button
               type="button"

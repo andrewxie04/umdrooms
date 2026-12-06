@@ -5,17 +5,25 @@
 //             shadow) — the map shows through around it.
 //   Short landscape phones: compact scrollable side panel so search and map
 //             are usable together.
-//   Other portrait screens: map-first vaul bottom sheet with viewport-aware peek /
-//             detail / expanded snap points; auto-raises for selections.
+//   Other portrait screens: map-first native iOS-style bottom sheet with
+//             viewport-aware peek / half / full detents; auto-raises for selections.
 //
 // Mounted by the integration stage next to <CampusMap/>; reads the campus
 // store directly and never calls init() itself. Panel content is provided by
 // the integration stage as `children` (the PanelRouter).
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { motion } from 'framer-motion';
-import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer';
-import { ChevronDown, ChevronUp, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
+import { animate, motion, useMotionValue, useReducedMotion } from 'framer-motion';
+import { PanelLeftClose, PanelLeftOpen, Search, X } from 'lucide-react';
 import { APPLE_SPRING_GENTLE, APPLE_SPRING_QUICK } from '@/lib/motion';
 import { useCampusStore } from '@/lib/store';
 import { STATUS_DOT_CLASS, buildingDataIssueLabel, resolveBuildingSelection } from '@/components/browse/utils';
@@ -26,12 +34,13 @@ import { MobileSheetContext } from './MobileSheetContext';
 import { LANDSCAPE_SIDE_QUERY, WIDE_SIDE_QUERY, mobileMapPeek, mobileSheetSnapPoints } from './layout';
 
 const MAP_STOP = 0;
-const BROWSE_STOP = 1;
-const DETAIL_STOP = 2;
-const EXPANDED_STOP = 3;
+const HALF_STOP = 1;
+const FULL_STOP = 2;
 // A full browse sheet leaves too little map visible on short phones. Start
-// with the map and let the large bottom cue open search and building results.
+// with the map and let the peek bar open search and building results.
 const SHORT_PHONE_HEIGHT = 720;
+const DRAG_ACTIVATION_PX = 6;
+const SHEET_SPRING = { type: 'spring' as const, stiffness: 460, damping: 42, mass: 0.85 };
 
 function subscribeViewportHeight(onChange: () => void): () => void {
   window.addEventListener('resize', onChange);
@@ -104,38 +113,157 @@ export default function AppShell({ children }: { children: ReactNode }) {
   // Read the current height during the breakpoint render. A delayed resize
   // effect could mount Vaul with desktop snap points on a newly narrow screen.
   const viewportHeight = useSyncExternalStore(subscribeViewportHeight, getViewportHeight, () => 800);
+  const prefersReducedMotion = useReducedMotion();
   const compactDetail = selected != null;
   const briefKind = selected?.kind === 'map-building' ? 'map'
     : selected?.kind === 'residence' ? 'residence' : null;
   const landscapeBriefKind = !legendOpen && !favoritesOpen ? briefKind : null;
-  const snapPoints = useMemo(() => [
-    mobileMapPeek(viewportHeight),
-    ...mobileSheetSnapPoints(viewportHeight, compactDetail, briefKind),
-  ], [viewportHeight, compactDetail, briefKind]);
+  const snapPoints = useMemo(() => {
+    const [half, , full] = mobileSheetSnapPoints(viewportHeight, compactDetail, briefKind);
+    return [mobileMapPeek(viewportHeight), half, full] as const;
+  }, [viewportHeight, compactDetail, briefKind]);
   const [snapIndex, setSnapIndexState] = useState(() =>
-    selected ? BROWSE_STOP
-      : legendOpen || favoritesOpen ? DETAIL_STOP
-        : viewportHeight < SHORT_PHONE_HEIGHT ? MAP_STOP : BROWSE_STOP,
+    selected ? HALF_STOP
+      : legendOpen || favoritesOpen ? FULL_STOP
+        : viewportHeight < SHORT_PHONE_HEIGHT ? MAP_STOP : HALF_STOP,
   );
   const snapIndexRef = useRef(snapIndex);
-  const returnSnapIndexRef = useRef(BROWSE_STOP);
-  const setSnapIndex = (next: number) => {
-    snapIndexRef.current = next;
-    setSnapIndexState(next);
-  };
+  const returnSnapIndexRef = useRef(HALF_STOP);
+  const setSnapIndex = useCallback((next: number) => {
+    const clamped = Math.max(MAP_STOP, Math.min(FULL_STOP, next));
+    snapIndexRef.current = clamped;
+    setSnapIndexState(clamped);
+  }, []);
   const mobileSheetValue = useMemo(() => ({
-    expand: () => setSnapIndex(EXPANDED_STOP),
+    expand: () => setSnapIndex(FULL_STOP),
     showMap: () => setSnapIndex(MAP_STOP),
-  }), []);
-  const setActiveSnapPoint: Dispatch<SetStateAction<number | string | null>> = (next) => {
-    const value = typeof next === 'function' ? next(snapPoints[snapIndex]) : next;
-    const index = snapPoints.indexOf(Number(value));
-    if (index >= 0) setSnapIndex(index);
-  };
+  }), [setSnapIndex]);
+  const getDetentY = useCallback(
+    (index: number) => Math.round(viewportHeight * (1 - snapPoints[index])),
+    [viewportHeight, snapPoints],
+  );
+  const sheetY = useMotionValue(Math.round(viewportHeight * (1 - snapPoints[snapIndex])));
+  const [isDragging, setIsDragging] = useState(false);
+  const dragStateRef = useRef<{
+    pointerId: number;
+    startY: number;
+    startSheetY: number;
+    lastY: number;
+    lastTime: number;
+    vy: number;
+    moved: boolean;
+    captured: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
 
   const isBrowseMode = !selected && !legendOpen && !favoritesOpen;
 
   const isSidePanel = isWideSidePanel || isLandscapeSidePanel;
+
+  useEffect(() => {
+    if (isSidePanel || isDragging) return;
+    const targetY = getDetentY(snapIndex);
+    if (prefersReducedMotion) {
+      sheetY.set(targetY);
+      return;
+    }
+    const controls = animate(sheetY, targetY, SHEET_SPRING);
+    return () => controls.stop();
+  }, [isSidePanel, isDragging, snapIndex, getDetentY, prefersReducedMotion, sheetY]);
+
+  const handleSheetPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    sheetY.stop();
+    suppressClickRef.current = false;
+    dragStateRef.current = {
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      startSheetY: sheetY.get(),
+      lastY: e.clientY,
+      lastTime: performance.now(),
+      vy: 0,
+      moved: false,
+      captured: false,
+    };
+  };
+
+  const handleSheetPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved) {
+      if (Math.abs(dy) < DRAG_ACTIVATION_PX) return;
+      drag.moved = true;
+      setIsDragging(true);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.captured = true;
+      } catch {
+        /* pointer already gone */
+      }
+    }
+    const now = performance.now();
+    const dt = now - drag.lastTime;
+    if (dt > 0) {
+      const instantVy = (e.clientY - drag.lastY) / dt;
+      drag.vy = drag.vy === 0 ? instantVy : drag.vy * 0.4 + instantVy * 0.6;
+    }
+    drag.lastY = e.clientY;
+    drag.lastTime = now;
+
+    const minY = getDetentY(FULL_STOP);
+    const maxY = getDetentY(MAP_STOP);
+    const rawY = drag.startSheetY + dy;
+    let nextY = rawY;
+    if (rawY < minY) {
+      const over = minY - rawY;
+      nextY = minY - over / (1 + over / 28);
+    } else if (rawY > maxY) {
+      const over = rawY - maxY;
+      nextY = maxY + over / (1 + over / 28);
+    }
+    sheetY.set(nextY);
+  };
+
+  const finishSheetDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    dragStateRef.current = null;
+    if (drag.captured) {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        /* already released */
+      }
+    }
+    if (!drag.moved) return;
+    suppressClickRef.current = true;
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 60);
+
+    const currentY = sheetY.get();
+    let nextIndex: number;
+    if (drag.vy < -0.35) {
+      nextIndex = Math.min(FULL_STOP, snapIndexRef.current + 1);
+    } else if (drag.vy > 0.35) {
+      nextIndex = Math.max(MAP_STOP, snapIndexRef.current - 1);
+    } else {
+      nextIndex = MAP_STOP;
+      let bestDist = Infinity;
+      for (let i = MAP_STOP; i <= FULL_STOP; i++) {
+        const dist = Math.abs(currentY - getDetentY(i));
+        if (dist < bestDist) {
+          bestDist = dist;
+          nextIndex = i;
+        }
+      }
+    }
+    setIsDragging(false);
+    setSnapIndex(nextIndex);
+  };
 
   // Global ⌘\ / Ctrl+\ shortcut to toggle the desktop/landscape sidebar.
   useEffect(() => {
@@ -169,13 +297,13 @@ export default function AppShell({ children }: { children: ReactNode }) {
     const isPanelOpen = Boolean(state.selected || state.legendOpen || state.favoritesOpen);
     if (!wasPanelOpen && isPanelOpen) {
       returnSnapIndexRef.current = snapIndexRef.current;
-      setSnapIndex(state.selected ? BROWSE_STOP : DETAIL_STOP);
+      setSnapIndex(state.selected ? HALF_STOP : FULL_STOP);
     } else if (state.selected && state.selected !== previous.selected) {
-      setSnapIndex(BROWSE_STOP);
+      setSnapIndex(HALF_STOP);
     } else if (wasPanelOpen && !isPanelOpen) {
       setSnapIndex(returnSnapIndexRef.current);
     }
-  }), []);
+  }), [setSnapIndex]);
 
   if (isSidePanel) {
     return (
@@ -236,53 +364,55 @@ export default function AppShell({ children }: { children: ReactNode }) {
     );
   }
 
+  const handleGrabberTap = () => {
+    if (suppressClickRef.current) return;
+    if (snapIndex === MAP_STOP) setSnapIndex(HALF_STOP);
+    else if (snapIndex === FULL_STOP) setSnapIndex(HALF_STOP);
+    else setSnapIndex(MAP_STOP);
+  };
+
   return (
     <MobileSheetContext.Provider value={mobileSheetValue}>
-      <Drawer
-        key={briefKind ? `${briefKind}-detail` : compactDetail ? 'place-detail' : 'campus-browse'}
-        open
-        modal={false}
-        dismissible={false}
-        snapPoints={snapPoints}
-        activeSnapPoint={snapPoints[snapIndex]}
-        setActiveSnapPoint={setActiveSnapPoint}
+      <motion.section
+        role="region"
+        aria-label="Campus availability browser"
+        style={{ y: sheetY }}
+        className="fixed inset-x-0 bottom-0 z-30 flex h-[100dvh] flex-col overflow-hidden rounded-t-[24px] border-t border-black/[0.08] bg-[#F2F2F7] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.65),0_-10px_36px_rgba(0,0,0,0.18)] will-change-transform dark:border-white/[0.12] dark:bg-[#1C1C1E] dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.14),0_-14px_44px_rgba(0,0,0,0.62)]"
       >
-        <DrawerContent
-          aria-describedby={undefined}
-          className="mt-0 h-[100dvh] rounded-t-[24px] border-t border-black/[0.08] bg-[#F2F2F7] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.65),0_-10px_36px_rgba(0,0,0,0.18)] data-[vaul-drawer-direction=bottom]:max-h-[100dvh] dark:border-white/[0.12] dark:bg-[#1C1C1E] dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.14),0_-14px_44px_rgba(0,0,0,0.62)]"
-          handle={
-            <div className="relative flex h-7 shrink-0 items-center justify-center px-3">
-              <button
-                type="button"
-                onClick={() => setSnapIndex(snapIndex === MAP_STOP ? BROWSE_STOP : MAP_STOP)}
-                aria-label={snapIndex === MAP_STOP ? 'Expand sheet' : 'Collapse sheet'}
-                className="flex h-7 w-24 items-center justify-center focus-visible:outline-none"
-              >
-                <span aria-hidden className="h-[4.5px] w-9 rounded-full bg-black/[0.22] dark:bg-white/[0.30]" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setSnapIndex(snapIndex === MAP_STOP ? BROWSE_STOP : MAP_STOP)}
-                className="absolute right-3 top-0 inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[12px] font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
-                aria-label={snapIndex === MAP_STOP
-                  ? selected ? `Show details for ${selectedName ?? 'selected place'}` : 'Browse campus places'
-                  : 'Explore campus map'}
-              >
-                {snapIndex === MAP_STOP ? <ChevronUp className="size-3.5" strokeWidth={1.85} /> : <ChevronDown className="size-3.5" strokeWidth={1.85} />}
-                {snapIndex === MAP_STOP ? selected ? 'Details' : 'Browse' : 'Map'}
-              </button>
-            </div>
-          }
+        <div
+          onPointerDown={handleSheetPointerDown}
+          onPointerMove={handleSheetPointerMove}
+          onPointerUp={finishSheetDrag}
+          onPointerCancel={finishSheetDrag}
+          className="relative flex h-8 shrink-0 touch-none select-none items-center justify-center px-3"
         >
-          <DrawerTitle className="sr-only">Campus availability browser</DrawerTitle>
-          {snapIndex === MAP_STOP && (
-            <div className="px-4 pb-2 pt-0.5">
-              {selected ? (
+          <button
+            type="button"
+            onClick={handleGrabberTap}
+            aria-label={snapIndex === MAP_STOP ? 'Expand sheet' : snapIndex === FULL_STOP ? 'Restore sheet to half height' : 'Collapse sheet to map'}
+            className="flex h-8 w-24 items-center justify-center focus-visible:outline-none"
+          >
+            <span aria-hidden className="h-[5px] w-9 rounded-full bg-black/[0.22] dark:bg-white/[0.32]" />
+          </button>
+        </div>
+
+        {snapIndex === MAP_STOP && (
+          <div
+            onPointerDown={handleSheetPointerDown}
+            onPointerMove={handleSheetPointerMove}
+            onPointerUp={finishSheetDrag}
+            onPointerCancel={finishSheetDrag}
+            className="touch-none select-none px-4 pb-2"
+          >
+            {selected ? (
+              <div className="apple-glass-card flex w-full items-center gap-2 rounded-[14px] pr-2.5">
                 <button
                   type="button"
-                  onClick={() => setSnapIndex(BROWSE_STOP)}
+                  onClick={() => {
+                    if (!suppressClickRef.current) setSnapIndex(HALF_STOP);
+                  }}
                   aria-label={`Show details for ${selectedName ?? 'selected place'}`}
-                  className="apple-glass-card flex w-full items-center gap-3 rounded-[14px] px-3.5 py-2.5 text-left transition-[background-color,transform] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                  className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-3.5 text-left transition-transform active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                 >
                   {selectedBuildingStatus && (
                     <span
@@ -298,47 +428,57 @@ export default function AppShell({ children }: { children: ReactNode }) {
                       {selectedRoomBuildingName ?? selectedSummary ?? 'Tap to view details'}
                     </p>
                   </div>
-                  <span
-                    aria-hidden
-                    className="apple-recessed inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground"
-                  >
-                    <ChevronUp className="size-4" strokeWidth={1.85} />
-                  </span>
                 </button>
-              ) : (
                 <button
                   type="button"
-                  onClick={() => setSnapIndex(BROWSE_STOP)}
-                  aria-label="Search campus buildings, rooms, and classes"
-                  className="apple-recessed flex h-10 w-full items-center gap-2.5 rounded-full px-3.5 text-left transition-[background-color,transform] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    useCampusStore.getState().clearSelection();
+                  }}
+                  aria-label="Clear selected place"
+                  className="apple-recessed inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                 >
-                  <Search className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.85} aria-hidden />
-                  <span className="min-w-0 flex-1 truncate text-[15px] text-muted-foreground">
-                    Search places, rooms, classes…
-                  </span>
-                  {openBuildingCount > 0 && (
-                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-status-available/[0.14] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-status-available">
-                      <span aria-hidden className="size-1.5 rounded-full bg-status-available" />
-                      {openBuildingCount} open
-                    </span>
-                  )}
+                  <X className="size-3.5" strokeWidth={2} aria-hidden />
                 </button>
-              )}
-            </div>
-          )}
-          {/* Keep local dates and room state when temporarily exploring the map.
-              Bound scrolling to the visible sheet, not its translated full height. */}
-          <div
-            className="flex min-h-0 shrink-0 flex-col overflow-hidden"
-            style={{
-              display: snapIndex === MAP_STOP ? 'none' : undefined,
-              height: `calc(100dvh * ${snapPoints[snapIndex]} - 1.75rem)`,
-            }}
-          >
-            {children}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!suppressClickRef.current) setSnapIndex(HALF_STOP);
+                }}
+                aria-label="Search campus buildings, rooms, and classes"
+                className="apple-recessed flex h-10 w-full items-center gap-2.5 rounded-full px-3.5 text-left transition-[background-color,transform] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+              >
+                <Search className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.85} aria-hidden />
+                <span className="min-w-0 flex-1 truncate text-[15px] text-muted-foreground">
+                  Search places, rooms, classes…
+                </span>
+                {openBuildingCount > 0 && (
+                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-status-available/[0.14] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-status-available">
+                    <span aria-hidden className="size-1.5 rounded-full bg-status-available" />
+                    {openBuildingCount} open
+                  </span>
+                )}
+              </button>
+            )}
           </div>
-        </DrawerContent>
-      </Drawer>
+        )}
+
+        {/* Keep local dates and room state when temporarily exploring the map.
+            Bound scrolling to the visible detent (or FULL_STOP while dragging) so
+            the scroll container never fights sheet gestures or clips mid-drag. */}
+        <div
+          className="flex min-h-0 shrink-0 flex-col overflow-hidden"
+          style={{
+            display: snapIndex === MAP_STOP && !isDragging ? 'none' : undefined,
+            height: `calc(100dvh * ${isDragging ? snapPoints[FULL_STOP] : snapPoints[snapIndex]} - 2rem)`,
+          }}
+        >
+          {children}
+        </div>
+      </motion.section>
     </MobileSheetContext.Provider>
   );
 }

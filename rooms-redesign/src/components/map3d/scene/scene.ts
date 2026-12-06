@@ -216,6 +216,7 @@ export async function createCampusScene(
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
   const canvas = renderer.domElement;
+  container.style.touchAction = 'none';
   canvas.style.display = 'block';
   canvas.style.width = '100%';
   canvas.style.height = '100%';
@@ -969,7 +970,7 @@ export async function createCampusScene(
   };
 
   // -- controls --------------------------------------------------------------------
-  const controls = new MapControls(camera, canvas, {
+  const controls = new MapControls(camera, container, {
     minDistance: MIN_DISTANCE,
     maxDistance: MAX_DISTANCE,
     minPhi: 0,
