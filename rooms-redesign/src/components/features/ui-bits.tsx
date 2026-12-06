@@ -74,22 +74,22 @@ export function PanelFrame({
 }) {
   return (
     <div className="flex h-full w-full max-w-full flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-3">
+      <div className="apple-hairline flex shrink-0 items-center gap-2.5 border-b px-4 py-3">
         {onBack ? (
           <button
             type="button"
             onClick={onBack}
             aria-label={backLabel}
-            className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            className="apple-recessed inline-flex size-9 shrink-0 items-center justify-center rounded-full text-foreground transition-colors hover:bg-foreground/[0.08]"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
         ) : null}
         <div className="min-w-0 flex-1">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          <div className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
             {eyebrow}
           </div>
-          <h2 className="break-words text-base font-semibold leading-snug text-foreground">{title}</h2>
+          <h2 className="rooms-editorial-title break-words text-[17px] leading-snug text-foreground">{title}</h2>
         </div>
         {headerActions}
       </div>
@@ -108,7 +108,7 @@ export function SectionHeader({
   return (
     <div
       className={cn(
-        'mb-2 mt-5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground first:mt-0',
+        'mb-2 mt-5 text-[11px] font-semibold text-muted-foreground first:mt-0',
         className
       )}
     >
@@ -204,7 +204,7 @@ export function PrimaryButton({
     <button
       type="button"
       className={cn(
-        'inline-flex items-center justify-center gap-2 rounded-xl bg-umd-red px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-50',
+        'inline-flex items-center justify-center gap-2 rounded-full bg-umd-red px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-50',
         className
       )}
       {...props}
@@ -220,7 +220,7 @@ export function GhostButton({
     <button
       type="button"
       className={cn(
-        'inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-secondary disabled:pointer-events-none disabled:opacity-50',
+        'apple-recessed inline-flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-foreground/[0.08] disabled:pointer-events-none disabled:opacity-50',
         className
       )}
       {...props}
@@ -245,7 +245,7 @@ export function DaySwitcher({
 }) {
   const isToday = dateKey === todayKey();
   const btnClass =
-    'inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-border bg-card text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:pointer-events-none disabled:opacity-40';
+    'apple-recessed inline-flex size-9 shrink-0 items-center justify-center rounded-full text-foreground transition-colors hover:bg-foreground/[0.08] disabled:pointer-events-none disabled:opacity-40';
 
   return (
     <div>
@@ -260,7 +260,7 @@ export function DaySwitcher({
         >
           <ChevronLeft className="h-4 w-4" />
         </button>
-        <label className="relative flex min-h-10 min-w-0 flex-1 cursor-pointer items-center justify-center rounded-xl border border-border bg-card px-2 text-center text-sm font-medium text-foreground transition-colors hover:bg-secondary">
+        <label className="apple-recessed relative flex h-9 min-w-0 flex-1 cursor-pointer items-center justify-center rounded-full px-3 text-center text-sm font-medium text-foreground transition-colors hover:bg-foreground/[0.08]">
           <input
             type="date"
             className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
@@ -285,7 +285,7 @@ export function DaySwitcher({
         {!isToday ? (
           <button
             type="button"
-            className="min-h-10 rounded-xl px-2 text-xs font-semibold text-umd-red transition-colors hover:bg-umd-red/10 disabled:pointer-events-none disabled:opacity-40"
+            className="h-9 rounded-full px-2.5 text-xs font-semibold text-umd-red transition-colors hover:bg-umd-red/10 disabled:pointer-events-none disabled:opacity-40"
             disabled={disabled}
             onClick={() => onChange(todayKey())}
           >
@@ -307,7 +307,7 @@ export function CloseButton({ onClose, label = 'Close' }: { onClose: () => void;
       type="button"
       onClick={onClose}
       aria-label={label}
-      className="inline-flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+      className="apple-recessed inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground"
     >
       <X className="h-4 w-4" />
     </button>

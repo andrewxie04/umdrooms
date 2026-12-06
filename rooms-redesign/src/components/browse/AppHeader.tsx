@@ -1,19 +1,20 @@
 // browse/AppHeader.tsx — 'Rooms' wordmark + subtitle, dark-mode toggle,
 // legend button, and map overlay toggle chips.
 
-import { BookOpen, Car, Clock, GraduationCap, Info, Moon, Star, Sun, UtensilsCrossed } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { AnimatePresence, motion } from 'framer-motion';
+import { BookOpen, Car, Clock, GraduationCap, Info, MapPin, Moon, Star, Sun, UtensilsCrossed } from 'lucide-react';
+import { APPLE_SPRING_QUICK } from '@/lib/motion';
 import { useCampusStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import type { OverlayKind } from '@/types/campus';
 import { useMediaQuery } from '@/components/shell/useMediaQuery';
 import { LANDSCAPE_SIDE_QUERY, SIDE_PANEL_QUERY } from '@/components/shell/layout';
 
-const OVERLAY_CHIPS: { key: OverlayKind; label: string; icon: typeof GraduationCap }[] = [
-  { key: 'classrooms', label: 'Classrooms', icon: GraduationCap },
-  { key: 'library', label: 'Library', icon: BookOpen },
-  { key: 'dining', label: 'Dining', icon: UtensilsCrossed },
-  { key: 'parking', label: 'Parking', icon: Car },
+const OVERLAY_CHIPS: { key: OverlayKind; label: string; icon: typeof GraduationCap; tint: string }[] = [
+  { key: 'classrooms', label: 'Classrooms', icon: GraduationCap, tint: 'text-[#007AFF] dark:text-[#0A84FF]' },
+  { key: 'library', label: 'Library', icon: BookOpen, tint: 'text-[#AF52DE] dark:text-[#BF5AF2]' },
+  { key: 'dining', label: 'Dining', icon: UtensilsCrossed, tint: 'text-[#FF9500] dark:text-[#FF9F0A]' },
+  { key: 'parking', label: 'Parking', icon: Car, tint: 'text-[#5856D6] dark:text-[#5E5CE6]' },
 ];
 
 export function AppHeader() {
@@ -49,86 +50,108 @@ export function AppHeader() {
 
   return (
     <header className={cn(
-      'shrink-0 border-b border-border/70 bg-background px-3 pb-3 pt-4 min-[360px]:px-5 min-[360px]:pb-4 min-[360px]:pt-5 sm:px-6',
-      !hasSidePanel && '!pb-2 !pt-2',
-      isLandscapeSidePanel && '!px-3 !pb-1 !pt-1',
+      'apple-hairline shrink-0 border-b px-4 pb-3.5 pt-4 min-[360px]:px-5 min-[360px]:pb-3.5 min-[360px]:pt-4.5 sm:px-5',
+      !hasSidePanel && '!pb-2.5 !pt-2',
+      isLandscapeSidePanel && '!px-3 !pb-1.5 !pt-1.5',
     )}>
       <div className="flex items-start justify-between gap-2 min-[360px]:gap-3">
-        <div className="flex min-w-0 items-start gap-2 min-[360px]:gap-3.5">
-          <span aria-hidden className={cn('mt-0.5 flex h-9 w-1.5 shrink-0 overflow-hidden rounded-sm bg-primary min-[360px]:h-10 min-[360px]:w-2', isLandscapeSidePanel && '!mt-0 !h-8')}>
-            <span className="mt-auto h-1/4 w-full bg-[#f3c948]" />
+        <div className="flex min-w-0 items-start gap-2.5">
+          <span
+            aria-hidden
+            className={cn(
+              'mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-b from-[#3395FF] to-[#007AFF] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_2px_8px_rgba(0,122,255,0.32)]',
+              isLandscapeSidePanel && '!mt-0 !size-7 !rounded-[8px]'
+            )}
+          >
+            <MapPin className={cn('size-[18px]', isLandscapeSidePanel && 'size-3.5')} strokeWidth={2.2} />
           </span>
           <div className="min-w-0">
-            <p className={cn('hidden text-[10px] font-medium uppercase tracking-[0.17em] text-muted-foreground min-[360px]:block', isLandscapeSidePanel && '!hidden')}>University of Maryland</p>
-            <h1 className={cn('rooms-editorial-title mt-1 whitespace-nowrap text-[21px] leading-none text-foreground min-[360px]:mt-1 min-[360px]:text-[28px]', isLandscapeSidePanel && '!mt-1 !text-[20px]')}>
+            <p className={cn('hidden text-[10px] font-semibold uppercase tracking-[0.11em] text-muted-foreground min-[360px]:block', isLandscapeSidePanel && '!hidden')}>University of Maryland</p>
+            <h1 className={cn('rooms-editorial-title mt-0.5 whitespace-nowrap text-[20px] leading-tight text-foreground min-[360px]:text-[22px]', isLandscapeSidePanel && '!mt-0 !text-[18px]')}>
               Campus Rooms
             </h1>
-            <p className={cn('mt-1.5 hidden text-xs leading-snug text-muted-foreground min-[360px]:block', !hasSidePanel && '!hidden', isLandscapeSidePanel && '!hidden')}>Find your place on campus</p>
+            <p className={cn('mt-0.5 hidden text-xs leading-snug text-muted-foreground min-[360px]:block', !hasSidePanel && '!hidden', isLandscapeSidePanel && '!hidden')}>Find your place on campus</p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <Button
-            variant="ghost"
-            size="icon-sm"
+        <div className="flex shrink-0 items-center gap-1.5">
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.92 }}
+            transition={APPLE_SPRING_QUICK}
             onClick={() => setFavoritesOpen(true)}
             aria-label="Open favorites"
             title="Favorites"
-            className={cn('rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground', compactPointerControls ? 'size-8' : 'size-11')}
+            className={cn('apple-recessed inline-flex items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground', compactPointerControls ? 'size-8' : 'size-10')}
           >
-            <Star className="size-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
+            <Star className="size-3.5" />
+          </motion.button>
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.92 }}
+            transition={APPLE_SPRING_QUICK}
             onClick={() => setLegendOpen(true)}
             aria-label="Open map legend"
             title="Map legend"
-            className={cn('rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground', compactPointerControls ? 'size-8' : 'size-11')}
+            className={cn('apple-recessed inline-flex items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground', compactPointerControls ? 'size-8' : 'size-10')}
           >
-            <Info className="size-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
+            <Info className="size-3.5" />
+          </motion.button>
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.92 }}
+            transition={APPLE_SPRING_QUICK}
             onClick={cycleTimePreference}
             aria-label={timeLabel}
             title={timeLabel}
             data-time-state={timeState}
-            className={cn('relative rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground', compactPointerControls ? 'size-8' : 'size-11')}
+            className={cn('apple-recessed relative inline-flex items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground', compactPointerControls ? 'size-8' : 'size-10')}
           >
-            <TimeIcon className="size-4" />
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={timeState}
+                initial={{ opacity: 0, scale: 0.7, rotate: -20 }}
+                animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                exit={{ opacity: 0, scale: 0.7, rotate: 20 }}
+                transition={{ duration: 0.16 }}
+                className="inline-flex items-center justify-center"
+              >
+                <TimeIcon className="size-3.5" />
+              </motion.span>
+            </AnimatePresence>
             {timeState === 'auto' && (
               <span
                 aria-hidden
-                className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-emerald-500"
+                className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-status-available ring-2 ring-background"
                 title="Realtime sync on"
               />
             )}
-          </Button>
+          </motion.button>
         </div>
       </div>
 
-      <div className={cn('-mx-1 mt-3 flex flex-nowrap gap-1 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] min-[360px]:mt-4 sm:gap-1.5 [&::-webkit-scrollbar]:hidden min-[900px]:max-[1023px]:grid min-[900px]:max-[1023px]:grid-cols-4 min-[900px]:max-[1023px]:gap-1', !hasSidePanel && '!mt-2', isLandscapeSidePanel && '!mt-1 !gap-1')} role="group" aria-label="Map layers">
-        {OVERLAY_CHIPS.map(({ key, label, icon: Icon }) => {
+      <div className={cn('-mx-1 mt-3.5 flex flex-nowrap gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-[900px]:max-[1023px]:grid min-[900px]:max-[1023px]:grid-cols-4 min-[900px]:max-[1023px]:gap-1', !hasSidePanel && '!mt-2', isLandscapeSidePanel && '!mt-1.5 !gap-1')} role="group" aria-label="Map layers">
+        {OVERLAY_CHIPS.map(({ key, label, icon: Icon, tint }) => {
           const active = activeOverlays.includes(key);
           return (
-            <button
+            <motion.button
               key={key}
               type="button"
+              whileTap={{ scale: 0.95 }}
+              transition={APPLE_SPRING_QUICK}
               onClick={() => toggleOverlay(key)}
               aria-pressed={active}
               className={cn(
-                'inline-flex shrink-0 items-center justify-center gap-0.5 whitespace-nowrap rounded-full border px-2 py-1 text-[10px] font-semibold transition-[background-color,border-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-[360px]:gap-1 min-[360px]:px-2.5 min-[360px]:text-[11px] sm:gap-1.5 sm:px-3 min-[900px]:max-[1023px]:gap-0.5 min-[900px]:max-[1023px]:px-1.5 min-[900px]:max-[1023px]:text-[10px]',
-                compactPointerControls ? 'min-h-9' : 'min-h-10',
-                isLandscapeSidePanel && '!gap-0.5 !px-1.5 !text-[10px]',
+                'inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border px-2.5 text-[11px] font-semibold transition-[background-color,border-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-[900px]:max-[1023px]:px-1.5 min-[900px]:max-[1023px]:text-[10px]',
+                compactPointerControls ? 'h-7' : 'min-h-9',
+                isLandscapeSidePanel && '!gap-0.5 !px-2 !text-[10px]',
                 active
-                  ? 'border-primary/50 bg-primary/15 text-foreground'
-                  : 'border-border text-muted-foreground hover:border-foreground/30 hover:bg-muted/60 hover:text-foreground'
+                  ? 'apple-segmented-thumb border-white/80 text-foreground dark:border-white/15'
+                  : 'apple-recessed text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground'
               )}
             >
-              <Icon className="size-3.5" />
+              <Icon className={cn('size-3', active ? tint : 'text-muted-foreground')} />
               {label}
-            </button>
+            </motion.button>
           );
         })}
       </div>

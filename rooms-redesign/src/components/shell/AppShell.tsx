@@ -13,8 +13,10 @@
 // the integration stage as `children` (the PanelRouter).
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { motion } from 'framer-motion';
 import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer';
-import { ChevronDown, ChevronUp, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { ChevronDown, ChevronUp, MapPin, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { APPLE_SPRING_GENTLE, APPLE_SPRING_QUICK } from '@/lib/motion';
 import { useCampusStore } from '@/lib/store';
 import { resolveBuildingSelection } from '@/components/browse/utils';
 import { getMapBuilding } from '@/lib/mapPlaces';
@@ -123,40 +125,49 @@ export default function AppShell({ children }: { children: ReactNode }) {
   if (isWideSidePanel || isLandscapeSidePanel) {
     return (
       <div className="pointer-events-none fixed inset-0 z-20">
-        <button
+        <motion.button
           type="button"
+          whileTap={{ scale: 0.96 }}
+          transition={APPLE_SPRING_QUICK}
           onClick={() => setBrowsePanelHidden(!browsePanelHidden)}
           aria-label={browsePanelHidden ? 'Show room browser' : 'Hide room browser'}
           aria-controls="campus-browse-panel"
           aria-expanded={!browsePanelHidden}
-          className="pointer-events-auto absolute z-10 inline-flex min-h-10 items-center gap-2 rounded-xl border border-border/70 bg-card px-3 text-xs font-semibold text-foreground shadow-lg shadow-black/10 transition-[left] duration-200 ease-out hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className="apple-glass-hud pointer-events-auto absolute z-10 inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-xs font-semibold text-foreground transition-[left] duration-200 ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           style={{
             top: isLandscapeSidePanel ? '0.5rem' : '1rem',
             left: browsePanelHidden
               ? isLandscapeSidePanel ? '0.5rem' : '1rem'
               : isLandscapeSidePanel
                 ? 'calc(0.5rem + min(360px, 53vw) + 0.5rem)'
-                : 'calc(1rem + min(420px, 42vw) + 0.5rem)',
+                : 'calc(1rem + min(400px, 40vw) + 0.625rem)',
           }}
         >
-          {browsePanelHidden ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+          {browsePanelHidden ? <PanelLeftOpen className="size-3.5" /> : <PanelLeftClose className="size-3.5" />}
           {browsePanelHidden ? 'Browse rooms' : 'Hide list'}
-        </button>
-        <aside
+        </motion.button>
+        <motion.aside
           id="campus-browse-panel"
           aria-label="Campus availability browser"
           aria-hidden={browsePanelHidden || undefined}
           inert={browsePanelHidden || undefined}
+          initial={false}
+          animate={{
+            x: browsePanelHidden ? -18 : 0,
+            opacity: browsePanelHidden ? 0 : 1,
+            scale: browsePanelHidden ? 0.985 : 1,
+          }}
+          transition={APPLE_SPRING_GENTLE}
           className={`${isLandscapeSidePanel
-            ? `pointer-events-auto absolute left-2 top-2 flex w-[min(360px,53vw)] flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-2xl shadow-black/10 transition-[transform,opacity] duration-200 ease-out ${landscapeBriefKind === 'map'
+            ? `apple-glass-panel pointer-events-auto absolute left-2 top-2 flex w-[min(360px,53vw)] flex-col overflow-hidden rounded-[22px] ${landscapeBriefKind === 'map'
               ? 'h-[min(275px,calc(100dvh-1rem))]'
               : landscapeBriefKind === 'residence'
                 ? 'h-[min(340px,calc(100dvh-1rem))]'
                 : 'h-[calc(100dvh-1rem)]'}`
-            : 'pointer-events-auto absolute left-4 top-4 flex max-h-[calc(100vh-2rem)] w-[min(420px,42vw)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-2xl shadow-black/10 transition-[transform,opacity] duration-200 ease-out'}${browsePanelHidden ? ' pointer-events-none -translate-x-4 opacity-0' : ' translate-x-0 opacity-100'}`}
+            : 'apple-glass-panel pointer-events-auto absolute bottom-4 left-4 top-4 flex w-[min(400px,40vw)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[22px]'}${browsePanelHidden ? ' pointer-events-none' : ''}`}
         >
           {children}
-        </aside>
+        </motion.aside>
       </div>
     );
   }
@@ -174,14 +185,14 @@ export default function AppShell({ children }: { children: ReactNode }) {
       >
         <DrawerContent
           aria-describedby={undefined}
-          className="mt-0 h-[100dvh] rounded-t-2xl border-border/70 bg-card pb-[env(safe-area-inset-bottom)] data-[vaul-drawer-direction=bottom]:max-h-[100dvh]"
+          className="apple-glass-panel mt-0 h-[100dvh] rounded-t-[24px] pb-[env(safe-area-inset-bottom)] data-[vaul-drawer-direction=bottom]:max-h-[100dvh]"
           handle={
             <div className="relative flex h-11 shrink-0 items-center justify-center px-3">
-              <span aria-hidden className="h-1.5 w-14 rounded-full bg-muted-foreground/35" />
+              <span aria-hidden className="h-1 w-9 rounded-full bg-foreground/20" />
               <button
                 type="button"
                 onClick={() => setSnapIndex(snapIndex === MAP_STOP ? BROWSE_STOP : MAP_STOP)}
-                className="absolute right-3 top-0 inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-accent-foreground hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                className="absolute right-3 top-0 inline-flex min-h-11 items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                 aria-label={snapIndex === MAP_STOP
                   ? selected ? `Show details for ${selectedName ?? 'selected place'}` : 'Browse campus places'
                   : 'Explore campus map'}
@@ -202,8 +213,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
                 : 'Browse campus buildings and rooms'}
               className="flex w-full items-center gap-3 rounded-lg px-5 pt-1 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
             >
-              <span aria-hidden className="flex h-10 w-2 shrink-0 flex-col overflow-hidden rounded-sm bg-primary">
-                <span className="mt-auto h-1/4 bg-[#f3c948]" />
+              <span
+                aria-hidden
+                className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-b from-[#3395FF] to-[#007AFF] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_2px_6px_rgba(0,122,255,0.28)]"
+              >
+                <MapPin className="size-4" strokeWidth={2.2} />
               </span>
               <div>
                 <p className="max-w-[calc(100vw-8.5rem)] truncate text-base font-semibold leading-tight tracking-tight text-foreground" title={selectedName}>

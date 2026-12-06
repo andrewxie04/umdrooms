@@ -124,8 +124,8 @@ export function RoomTimeline({ room }: { room: RoomEntry }) {
     <div className="select-none">
       <div
         className={cn(
-          'relative h-5 overflow-hidden rounded-sm border border-border/40',
-          isLibCal ? 'bg-muted/70' : 'bg-status-available/20 dark:bg-status-available/15'
+          'relative h-[18px] overflow-hidden rounded-full border border-black/[0.06] dark:border-white/[0.10]',
+          isLibCal ? 'bg-foreground/[0.06]' : 'bg-status-available/[0.18] dark:bg-status-available/[0.20]'
         )}
         role="img"
         aria-label={

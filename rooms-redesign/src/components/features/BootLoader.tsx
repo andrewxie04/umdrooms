@@ -59,8 +59,8 @@ export function BootLoader() {
       `}</style>
 
       {/* Wordmark */}
-      <div className="flex items-baseline gap-1 select-none">
-        <span className="text-4xl font-bold tracking-tight text-foreground">Rooms</span>
+      <div className="flex items-baseline gap-1.5 select-none">
+        <span className="rooms-editorial-title text-4xl font-semibold text-foreground">Rooms</span>
         <span className="h-2.5 w-2.5 rounded-full bg-umd-red" aria-hidden />
       </div>
       <p className="mt-2 text-sm text-muted-foreground">{tagline}</p>
@@ -68,7 +68,7 @@ export function BootLoader() {
       {loading.status === 'loading' ? (
         <>
           <div
-            className="relative mt-8 h-1.5 w-56 overflow-hidden rounded-full bg-secondary"
+            className="apple-recessed relative mt-8 h-1.5 w-56 overflow-hidden rounded-full"
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={100}
@@ -91,7 +91,7 @@ export function BootLoader() {
           </p>
         </>
       ) : (
-        <div className="mt-8 flex w-full max-w-xs flex-col items-center gap-3 rounded-2xl border border-border bg-card p-5 text-center shadow-sm">
+        <div className="apple-glass-panel mt-8 flex w-full max-w-xs flex-col items-center gap-3 rounded-[22px] p-5 text-center">
           <CloudOff className="h-6 w-6 text-status-unavailable" />
           <div>
             <p className="text-sm font-semibold text-foreground">Couldn&rsquo;t load campus data</p>

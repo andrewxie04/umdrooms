@@ -6,21 +6,21 @@
 
 import type { Status } from '../types/campus';
 
-/** UMD red — the single accent color across both themes. */
-export const UMD_RED = '#E21833';
+/** Primary Apple System Blue accent across both themes. */
+export const UMD_RED = '#007AFF';
 
 export const STATUS_COLORS: Record<'light' | 'dark', Record<Status, string>> = {
   light: {
-    available: '#2E8B57', // muted green
-    'opening-soon': '#C98A1B', // amber
-    unavailable: '#A85751', // muted brick red
-    unknown: '#8C867A', // warm gray
+    available: '#34C759', // Apple green
+    'opening-soon': '#FF9500', // Apple orange
+    unavailable: '#FF3B30', // Apple red
+    unknown: '#8E8E93', // Apple systemGray
   },
   dark: {
-    available: '#55B981',
-    'opening-soon': '#E3A93F',
-    unavailable: '#C4746B',
-    unknown: '#6E695F',
+    available: '#30D158',
+    'opening-soon': '#FF9F0A',
+    unavailable: '#FF453A',
+    unknown: '#8E8E93',
   },
 };
 
@@ -29,8 +29,8 @@ export function getStatusColors(darkMode: boolean): Record<Status, string> {
   return darkMode ? STATUS_COLORS.dark : STATUS_COLORS.light;
 }
 
-/** Warm neutral surfaces, mirrored from index.css (for theme-color meta etc.). */
+/** Apple neutral surfaces, mirrored from index.css (for theme-color meta etc.). */
 export const THEME_COLORS = {
-  light: { background: '#FAF8F5', foreground: '#231F1A' },
-  dark: { background: '#161412', foreground: '#EFECE7' },
+  light: { background: '#F5F5F7', foreground: '#1D1D1F' },
+  dark: { background: '#141416', foreground: '#F5F5F7' },
 } as const;

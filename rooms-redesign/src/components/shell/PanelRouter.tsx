@@ -10,6 +10,8 @@
 // All routed components read the campus store directly; this component only
 // decides which one is mounted.
 
+import { AnimatePresence, motion } from 'framer-motion';
+import { APPLE_SPRING } from '@/lib/motion';
 import { useCampusStore } from '@/lib/store';
 import { BrowsePanel } from '../browse/BrowsePanel';
 import { resolveBuildingSelection } from '../browse/utils';
@@ -33,14 +35,45 @@ export function PanelRouter() {
       : false
   );
 
-  if (legendOpen) return <LegendSheet />;
-  if (favoritesOpen) return <FavoritesView />;
-  if (selected?.kind === 'dining') return <DiningPanel />;
-  if (selected?.kind === 'parking') return <ParkingPanel />;
-  if (selected?.kind === 'residence') return <ResidencePanel />;
-  if (selected?.kind === 'map-building') return <MapBuildingPanel />;
-  if (isSelectedLibCalRoom) return <LibraryBookingSheet />;
-  return <BrowsePanel />;
+  let viewKey = 'browse';
+  let content = <BrowsePanel />;
+  if (legendOpen) {
+    viewKey = 'legend';
+    content = <LegendSheet />;
+  } else if (favoritesOpen) {
+    viewKey = 'favorites';
+    content = <FavoritesView />;
+  } else if (selected?.kind === 'dining') {
+    viewKey = `dining:${selected.id}`;
+    content = <DiningPanel />;
+  } else if (selected?.kind === 'parking') {
+    viewKey = `parking:${selected.id}`;
+    content = <ParkingPanel />;
+  } else if (selected?.kind === 'residence') {
+    viewKey = `residence:${selected.id}`;
+    content = <ResidencePanel />;
+  } else if (selected?.kind === 'map-building') {
+    viewKey = `map:${selected.id}`;
+    content = <MapBuildingPanel />;
+  } else if (isSelectedLibCalRoom) {
+    viewKey = `libcal:${selected?.id ?? ''}`;
+    content = <LibraryBookingSheet />;
+  }
+
+  return (
+    <AnimatePresence mode="popLayout" initial={false}>
+      <motion.div
+        key={viewKey}
+        initial={{ opacity: 0, x: 14 }}
+        animate={{ opacity: 1, x: 0 }}
+        exit={{ opacity: 0, x: -10 }}
+        transition={APPLE_SPRING}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        {content}
+      </motion.div>
+    </AnimatePresence>
+  );
 }
 
 export default PanelRouter;

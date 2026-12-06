@@ -3,7 +3,9 @@
 // Writes the raw query to the store so BuildingList can react to it too.
 
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Building2, CarFront, Clock3, DoorOpen, House, Search, UtensilsCrossed, X } from 'lucide-react';
+import { APPLE_SPRING_QUICK } from '@/lib/motion';
 import { useCampusStore } from '@/lib/store';
 import { useExpandMobileSheet } from '@/components/shell/MobileSheetContext';
 import { cn } from '@/lib/utils';
@@ -248,9 +250,9 @@ export function SearchBar() {
     && (hasSidePanel || flatResults.length > 0);
 
   return (
-    <div ref={rootRef} className={cn('relative shrink-0 px-5 pt-4 sm:px-6', !hasSidePanel && '!pt-3', isLandscapeSidePanel && '!px-3 !pt-2')}>
+    <div ref={rootRef} className={cn('relative shrink-0 px-4 pt-3 sm:px-5', !hasSidePanel && '!pt-2.5', isLandscapeSidePanel && '!px-3 !pt-2')}>
       <div className="relative">
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 size-[18px] -translate-y-1/2 text-muted-foreground" />
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <input
           type="text"
           value={searchQuery}
@@ -272,7 +274,7 @@ export function SearchBar() {
           aria-activedescendant={
             showDropdown && flatResults[activeIndex] ? `search-result-${activeIndex}` : undefined
           }
-          className="h-11 w-full rounded-sm border border-input bg-card pl-10 pr-11 text-base text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-60"
+          className="apple-recessed h-9 w-full rounded-full pl-9 pr-10 text-base text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground/75 focus:border-primary/50 focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60 sm:h-9 sm:text-[13.5px]"
         />
         {searchQuery && (
           <button
@@ -282,23 +284,28 @@ export function SearchBar() {
               setSearchQuery('');
               setOpen(false);
             }}
-            className="absolute right-0.5 top-1/2 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="absolute right-1 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground"
           >
-            <X className="size-4" />
+            <X className="size-3.5" />
           </button>
         )}
       </div>
 
-      {showDropdown && (
-        <div
-          id="rooms-search-results"
-          role="listbox"
-          ref={listRef}
-          className={cn(
-            'absolute inset-x-5 top-full z-30 mt-2 max-h-80 overflow-y-auto rounded-sm border border-border bg-popover p-2 shadow-lg shadow-black/10 sm:inset-x-6',
-            isLandscapeSidePanel && '!inset-x-3 !max-h-[calc(100dvh-9.5rem)]',
-          )}
-        >
+      <AnimatePresence>
+        {showDropdown && (
+          <motion.div
+            id="rooms-search-results"
+            role="listbox"
+            ref={listRef}
+            initial={{ opacity: 0, y: -6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, scale: 0.98 }}
+            transition={APPLE_SPRING_QUICK}
+            className={cn(
+              'apple-glass-hud absolute inset-x-4 top-full z-30 mt-2 max-h-80 overflow-y-auto rounded-2xl p-1.5 sm:inset-x-5',
+              isLandscapeSidePanel && '!inset-x-3 !max-h-[calc(100dvh-9.5rem)]',
+            )}
+          >
           {flatResults.length === 0 && (
             <p className="px-3 py-6 text-center text-sm text-muted-foreground">
               No matches for “{searchQuery.trim()}”
@@ -307,7 +314,7 @@ export function SearchBar() {
 
           {buildingResults.length > 0 && (
             <div className="mb-1">
-              <p className="px-2.5 pb-1 pt-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+              <p className="px-2.5 pb-1 pt-1.5 text-[10.5px] font-semibold text-muted-foreground">
                 Buildings
               </p>
               {buildingResults.map((result) => {
@@ -322,8 +329,8 @@ export function SearchBar() {
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => activate(result)}
                     className={cn(
-                      'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2.5 text-left text-[13px] transition-colors',
-                      index === activeIndex ? 'bg-accent text-accent-foreground' : 'text-foreground'
+                      'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors',
+                      index === activeIndex ? 'bg-primary/[0.12] text-primary dark:bg-primary/[0.20]' : 'text-foreground'
                     )}
                   >
                     <Building2 className="size-4 shrink-0 text-muted-foreground" />
@@ -337,7 +344,7 @@ export function SearchBar() {
 
           {residenceResults.length > 0 && (
             <div className="mb-1">
-              <p className="px-2.5 pb-1 pt-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+              <p className="px-2.5 pb-1 pt-1.5 text-[10.5px] font-semibold text-muted-foreground">
                 Residence halls
               </p>
               {residenceResults.map((result) => {
@@ -352,8 +359,8 @@ export function SearchBar() {
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => activate(result)}
                     className={cn(
-                      'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2.5 text-left text-[13px] transition-colors',
-                      index === activeIndex ? 'bg-accent text-accent-foreground' : 'text-foreground',
+                      'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors',
+                      index === activeIndex ? 'bg-primary/[0.12] text-primary dark:bg-primary/[0.20]' : 'text-foreground',
                     )}
                   >
                     <House className="size-4 shrink-0 text-muted-foreground" />
@@ -367,7 +374,7 @@ export function SearchBar() {
 
           {placeResults.length > 0 && (
             <div className="mb-1">
-              <p className="px-2.5 pb-1 pt-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+              <p className="px-2.5 pb-1 pt-1.5 text-[10.5px] font-semibold text-muted-foreground">
                 Dining & parking
               </p>
               {placeResults.map((result) => {
@@ -383,8 +390,8 @@ export function SearchBar() {
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => activate(result)}
                     className={cn(
-                      'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2.5 text-left text-[13px] transition-colors',
-                      index === activeIndex ? 'bg-accent text-accent-foreground' : 'text-foreground',
+                      'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors',
+                      index === activeIndex ? 'bg-primary/[0.12] text-primary dark:bg-primary/[0.20]' : 'text-foreground',
                     )}
                   >
                     <Icon className="size-4 shrink-0 text-muted-foreground" />
@@ -400,7 +407,7 @@ export function SearchBar() {
 
           {mapResults.length > 0 && (
             <div className="mb-1">
-              <p className="px-2.5 pb-1 pt-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+              <p className="px-2.5 pb-1 pt-1.5 text-[10.5px] font-semibold text-muted-foreground">
                 On the map
               </p>
               {mapResults.map((result) => {
@@ -415,8 +422,8 @@ export function SearchBar() {
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => activate(result)}
                     className={cn(
-                      'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2.5 text-left text-[13px] transition-colors',
-                      index === activeIndex ? 'bg-accent text-accent-foreground' : 'text-foreground',
+                      'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors',
+                      index === activeIndex ? 'bg-primary/[0.12] text-primary dark:bg-primary/[0.20]' : 'text-foreground',
                     )}
                   >
                     <Building2 className="size-4 shrink-0 text-muted-foreground" />
@@ -430,7 +437,7 @@ export function SearchBar() {
 
           {roomResults.length > 0 && (
             <div>
-              <p className="px-2.5 pb-1 pt-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+              <p className="px-2.5 pb-1 pt-1.5 text-[10.5px] font-semibold text-muted-foreground">
                 Rooms
               </p>
               {roomResults.map((result) => {
@@ -445,8 +452,8 @@ export function SearchBar() {
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => activate(result)}
                     className={cn(
-                      'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2.5 text-left text-[13px] transition-colors',
-                      index === activeIndex ? 'bg-accent text-accent-foreground' : 'text-foreground'
+                      'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors',
+                      index === activeIndex ? 'bg-primary/[0.12] text-primary dark:bg-primary/[0.20]' : 'text-foreground'
                     )}
                   >
                     <DoorOpen className="size-4 shrink-0 text-muted-foreground" />
@@ -469,8 +476,9 @@ export function SearchBar() {
               })}
             </div>
           )}
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

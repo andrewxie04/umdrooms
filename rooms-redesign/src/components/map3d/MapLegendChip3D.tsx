@@ -3,7 +3,9 @@
 // Tiny collapsible status legend. Full data credits live in the info sheet.
 
 import { useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown, ChevronUp } from 'lucide-react';
+import { APPLE_SPRING_GENTLE, APPLE_SPRING_QUICK } from '@/lib/motion';
 import { useCampusStore } from '@/lib/store';
 import { useMediaQuery } from '@/components/shell/useMediaQuery';
 import { SIDE_PANEL_QUERY } from '@/components/shell/layout';
@@ -22,36 +24,55 @@ export default function MapLegendChip3D() {
   return (
     <div
       data-map-legend
-      className={`absolute z-10 flex flex-col items-start gap-1.5 select-none ${hasSidePanel ? 'bottom-3 right-3 items-end' : 'left-3 top-3'}`}
+      className={`absolute z-10 flex flex-col items-start gap-1.5 select-none ${hasSidePanel ? 'bottom-4 right-4 items-end' : 'left-3 top-3'}`}
     >
-      {!legendOpen && <div className="overflow-hidden rounded-lg border border-border/80 bg-card/95 shadow-lg shadow-black/10 backdrop-blur-md">
-        <button
-          type="button"
-          onClick={() => setCollapsed((c) => !c)}
-          className="flex min-h-10 w-full items-center justify-between gap-3 px-3 py-2 text-[10px] font-bold uppercase tracking-[0.12em] text-foreground transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-primary max-[379px]:h-11 max-[379px]:w-[58px] max-[379px]:justify-center max-[379px]:gap-0 max-[379px]:px-0 max-[379px]:py-0 max-[379px]:tracking-[0.08em]"
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? 'Show map legend' : 'Hide map legend'}
+      {!legendOpen && (
+        <motion.div
+          layout
+          transition={APPLE_SPRING_GENTLE}
+          className="apple-glass-hud overflow-hidden rounded-[18px]"
         >
-          <span>Legend</span>
-          {collapsed ? (
-            <ChevronUp className="h-3 w-3 text-muted-foreground max-[379px]:hidden" aria-hidden />
-          ) : (
-            <ChevronDown className="h-3 w-3 text-muted-foreground max-[379px]:hidden" aria-hidden />
-          )}
-        </button>
-        {!collapsed && (
-          <div className="space-y-1.5 border-t border-border/60 px-3 pb-2.5 pt-2 max-[379px]:mt-4">
-            {ITEMS.map((item) => (
-              <div key={item.key} className="flex items-center gap-2">
-                <span className={`h-2 w-2 shrink-0 rounded-full ${item.dot}`} />
-                <span className="text-[11px] leading-none text-muted-foreground">
-                  {item.label}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>}
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.96 }}
+            transition={APPLE_SPRING_QUICK}
+            onClick={() => setCollapsed((c) => !c)}
+            className="flex h-9 w-full items-center justify-between gap-2.5 px-3.5 text-[11px] font-semibold tracking-tight text-foreground transition-colors hover:bg-foreground/[0.05] focus-visible:outline-2 focus-visible:outline-primary max-[379px]:h-10 max-[379px]:w-[62px] max-[379px]:justify-center max-[379px]:gap-0 max-[379px]:px-0"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Show map legend' : 'Hide map legend'}
+          >
+            <span>Legend</span>
+            {collapsed ? (
+              <ChevronUp className="h-3.5 w-3.5 text-muted-foreground max-[379px]:hidden" aria-hidden />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground max-[379px]:hidden" aria-hidden />
+            )}
+          </motion.button>
+          <AnimatePresence initial={false}>
+            {!collapsed && (
+              <motion.div
+                key="legend-items"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={APPLE_SPRING_GENTLE}
+                className="apple-hairline overflow-hidden border-t max-[379px]:mt-4"
+              >
+                <div className="space-y-2 px-3.5 pb-3 pt-2.5">
+                  {ITEMS.map((item) => (
+                    <div key={item.key} className="flex items-center gap-2">
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${item.dot}`} />
+                      <span className="text-[11px] font-medium leading-none text-foreground/80">
+                        {item.label}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </motion.div>
+      )}
     </div>
   );
 }

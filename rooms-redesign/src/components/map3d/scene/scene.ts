@@ -41,9 +41,8 @@ const PAN_BOUND = 2300; // meters around the campus center — covers Paint Bran
 const INITIAL_DISTANCE = 2600 * Math.pow(2, 15 - HOME_VIEW.zoom);
 const INITIAL_PHI = THREE.MathUtils.degToRad(90 - HOME_VIEW.pitch);
 const INITIAL_THETA = THREE.MathUtils.degToRad(HOME_VIEW.bearing);
-const FLYTO_DURATION_MS = 700;
 const PULSE_PERIOD_MS = 1600;
-const PULSE_COLOR = 0xe21833; // UMD red
+const PULSE_COLOR = 0x007aff; // Apple System Blue
 const PULSE_Y = 0.7;
 /** Parking-lot highlight plates float above the road tier (roads sit at 0.4)
  * so road-covered parking lanes still show their highlight. */
@@ -829,8 +828,8 @@ export async function createCampusScene(
   // because we own the geometry now — mapbox fill-extrusion could never do
   // per-building 3D highlighting.
   const highlightMat = new THREE.MeshLambertMaterial({
-    color: 0xe21833, // UMD red
-    emissive: new THREE.Color(0xe21833),
+    color: 0x007aff, // Apple System Blue
+    emissive: new THREE.Color(0x007aff),
     emissiveIntensity: 0.2,
     transparent: true,
     // The translucent selection shell should never write a solid depth
@@ -1527,7 +1526,7 @@ export async function createCampusScene(
       const centered = targetForScreenAnchor(
         point, distance, goal.phi, goal.theta, anchor.screenX, anchor.screenY,
       );
-      controls.flyTo({ ...centered, distance }, 260);
+      controls.flyTo({ ...centered, distance }, 320);
     },
 
     flyTo(t): void {
@@ -1559,7 +1558,7 @@ export async function createCampusScene(
         pose.x = centered.x;
         pose.z = centered.z;
       }
-      controls.flyTo(pose, FLYTO_DURATION_MS);
+      controls.flyTo(pose);
     },
 
     project(lng: number, lat: number) {

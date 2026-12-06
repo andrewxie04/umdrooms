@@ -7,7 +7,9 @@
 // search / tabs / filter chrome would otherwise eat most of the panel height
 // and leave a sliver for the rooms list. Back restores the browse chrome.
 
+import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { APPLE_SPRING } from '@/lib/motion';
 import { Button } from '@/components/ui/button';
 import { useCampusStore } from '@/lib/store';
 import { AppHeader } from './AppHeader';
@@ -23,39 +25,52 @@ export function BrowsePanel() {
 
   const showDetail = selected?.kind === 'building' || selected?.kind === 'room';
 
-  // Give selected buildings the full panel at every screen size.
-  if (showDetail && loading.status !== 'error') {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <BuildingDetail />
-      </div>
-    );
-  }
-
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <AppHeader />
-      {loading.status === 'error' ? (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-12 text-center">
-          <span className="flex size-10 items-center justify-center rounded-full bg-destructive/10">
-            <AlertTriangle className="size-5 text-destructive" />
-          </span>
-          <p className="mt-4 text-base font-semibold tracking-tight text-foreground">Couldn’t load campus data</p>
-          <p className="mt-1 max-w-[26rem] text-xs text-muted-foreground">
-            {loading.error ?? 'Something went wrong while loading availability.'}
-          </p>
-          <Button onClick={() => void init()} size="sm" className="mt-4 rounded-lg">
-            <RefreshCw className="size-3.5" />
-            Retry
-          </Button>
-        </div>
+    <AnimatePresence mode="popLayout" initial={false}>
+      {showDetail && loading.status !== 'error' ? (
+        <motion.div
+          key="building-detail"
+          initial={{ opacity: 0, x: 16 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: 16 }}
+          transition={APPLE_SPRING}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <BuildingDetail />
+        </motion.div>
       ) : (
-        <>
-          <SearchBar />
-          <ModeTabs />
-          {showDetail ? <BuildingDetail /> : <BuildingList />}
-        </>
+        <motion.div
+          key="building-browse"
+          initial={{ opacity: 0, x: -12 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -12 }}
+          transition={APPLE_SPRING}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <AppHeader />
+          {loading.status === 'error' ? (
+            <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+              <span className="flex size-10 items-center justify-center rounded-full bg-destructive/10">
+                <AlertTriangle className="size-5 text-destructive" />
+              </span>
+              <p className="mt-4 text-base font-semibold tracking-tight text-foreground">Couldn’t load campus data</p>
+              <p className="mt-1 max-w-[26rem] text-xs text-muted-foreground">
+                {loading.error ?? 'Something went wrong while loading availability.'}
+              </p>
+              <Button onClick={() => void init()} size="sm" className="mt-4 rounded-full">
+                <RefreshCw className="size-3.5" />
+                Retry
+              </Button>
+            </div>
+          ) : (
+            <>
+              <SearchBar />
+              <ModeTabs />
+              {showDetail ? <BuildingDetail /> : <BuildingList />}
+            </>
+          )}
+        </motion.div>
       )}
-    </div>
+    </AnimatePresence>
   );
 }

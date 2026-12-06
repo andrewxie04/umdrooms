@@ -49,34 +49,34 @@ const BuildingRow = memo(function BuildingRow({
   const counts = match ? { free: Number(match[1]), total: Number(match[2]) } : null;
   return (
     <div
-      className="rooms-list-row group relative flex w-full items-center gap-3 border-b border-border/60 px-3 py-3.5 text-left transition-colors hover:bg-muted/60"
+      className="rooms-list-row group relative flex w-full items-center gap-2.5 rounded-[12px] px-2.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.045] dark:hover:bg-white/[0.065]"
     >
       <button
         type="button"
         onClick={() => onOpen(building)}
         aria-label={`Open ${building.name}. ${building.dataIssue ? 'Limited data' : STATUS_LABEL[building.status]}. ${roomCountLabel}`}
-        className="absolute inset-0 cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="absolute inset-0 cursor-pointer rounded-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
       />
-      <span className="pointer-events-none flex size-9 shrink-0 items-center justify-center rounded-md border border-border/70 bg-muted/40 text-[10px] font-semibold tracking-[0.06em] text-muted-foreground transition-colors group-hover:border-foreground/20 group-hover:text-foreground" aria-hidden>
+      <span className="apple-recessed pointer-events-none flex size-9 shrink-0 items-center justify-center rounded-[10px] text-[10.5px] font-semibold tracking-[0.04em] text-muted-foreground transition-colors group-hover:text-foreground" aria-hidden>
         {building.code.slice(0, 3)}
       </span>
       <span className="pointer-events-none min-w-0 flex-1">
-        <span className="line-clamp-2 text-[13px] font-medium leading-snug text-foreground">{building.name}</span>
-        <span className="mt-1 flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
+        <span className="line-clamp-2 text-[13.5px] font-semibold leading-snug text-foreground">{building.name}</span>
+        <span className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
           <span className={cn('size-1.5 shrink-0 rounded-full', STATUS_DOT_CLASS[building.status])} aria-hidden />
           <span className={cn('shrink-0 font-medium', !building.dataIssue && STATUS_TEXT_CLASS[building.status])}>
             {building.dataIssue ? 'Limited data' : STATUS_LABEL[building.status]}
           </span>
           {counts ? (
             <>
-              <span aria-hidden className="text-muted-foreground/50">·</span>
+              <span aria-hidden className="text-muted-foreground/45">·</span>
               <span className="shrink-0 tabular-nums">{counts.free} of {counts.total} free</span>
-              <span aria-hidden className="ml-1 h-1 w-10 shrink-0 overflow-hidden rounded-full bg-muted">
-                <span className={cn('block h-full rounded-full', STATUS_DOT_CLASS[building.status])} style={{ width: `${Math.round((counts.free / Math.max(1, counts.total)) * 100)}%` }} />
+              <span aria-hidden className="ml-0.5 h-[3.5px] w-10 shrink-0 overflow-hidden rounded-full bg-foreground/[0.08] dark:bg-white/[0.10]">
+                <span className={cn('block h-full rounded-full', STATUS_DOT_CLASS[building.status])} style={{ width: `${Math.max(8, Math.round((counts.free / Math.max(1, counts.total)) * 100))}%` }} />
               </span>
             </>
           ) : (
-            <span className="truncate"><span aria-hidden className="text-muted-foreground/50">· </span>{roomCountLabel}</span>
+            <span className="truncate"><span aria-hidden className="text-muted-foreground/45">· </span>{roomCountLabel}</span>
           )}
         </span>
       </span>
@@ -86,13 +86,13 @@ const BuildingRow = memo(function BuildingRow({
         aria-pressed={isFavorite}
         onClick={() => onToggleFavorite(building.code)}
         className={cn(
-          'relative z-10 inline-flex size-11 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary lg:size-10',
-          isFavorite ? 'text-status-opening-soon' : 'text-muted-foreground/50 hover:text-muted-foreground'
+          'relative z-10 inline-flex size-9 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+          isFavorite ? 'text-status-opening-soon' : 'text-muted-foreground/45 hover:text-muted-foreground'
         )}
       >
-        <Star className={cn('size-4', isFavorite && 'fill-current')} />
+        <Star className={cn('size-3.5', isFavorite && 'fill-current')} />
       </button>
-      <ChevronRight className="pointer-events-none size-3.5 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-muted-foreground" aria-hidden />
+      <ChevronRight className="pointer-events-none size-3.5 shrink-0 text-muted-foreground/45 transition-transform group-hover:translate-x-0.5 group-hover:text-muted-foreground" aria-hidden />
     </div>
   );
 });
@@ -237,11 +237,11 @@ export function BuildingList() {
     (isEmpty || nothingOpen) ? campusClosed : null;
 
   return (
-    <div className={cn('rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5 pt-3 sm:px-5', isLandscapeSidePanel && '!px-2 !pt-1')}>
+    <div className={cn('rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-4 pt-2 sm:px-3', isLandscapeSidePanel && '!px-2 !pt-1')}>
       {libcalStatus === 'error' && (
-        <div role="status" className="mb-3 flex items-center gap-3 rounded-lg border border-status-opening-soon/30 bg-status-opening-soon/10 px-3 py-2.5 text-xs text-foreground">
+        <div role="status" className="mb-3 flex items-center gap-3 rounded-xl border border-status-opening-soon/30 bg-status-opening-soon/10 px-3 py-2.5 text-xs text-foreground">
           <p className="min-w-0 flex-1">Library study-room counts are temporarily unavailable.</p>
-          <button type="button" onClick={retryLibCal} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md px-2 font-semibold text-primary hover:bg-primary/10">
+          <button type="button" onClick={retryLibCal} className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full px-2.5 font-semibold text-primary hover:bg-primary/10">
             <RefreshCw className="size-3.5" /> Retry
           </button>
         </div>
@@ -289,10 +289,10 @@ export function BuildingList() {
         <>
           {visiblePlaces.length > 0 && (
             <section className="mb-3">
-              <h2 className="px-3 pb-2 pt-1 text-[10px] font-medium uppercase tracking-[0.15em] text-muted-foreground">
+              <h2 className="px-2.5 pb-1.5 pt-1 text-[11px] font-semibold text-muted-foreground">
                 Dining & parking
               </h2>
-              <div className="space-y-0">
+              <div className="space-y-0.5">
                 {visiblePlaces.map((place) => {
                   const Icon = place.kind === 'dining' ? UtensilsCrossed : CarFront;
                   return (
@@ -304,18 +304,18 @@ export function BuildingList() {
                         select({ kind: place.kind, id: place.id });
                       }}
                       aria-label={`Open ${place.name}. ${place.kind === 'dining' ? 'Dining' : 'Parking'}. ${place.statusText}`}
-                      className="group flex w-full min-h-14 items-center gap-3 border-b border-border/60 px-3 py-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-primary"
+                      className="group flex w-full min-h-13 items-center gap-2.5 rounded-[12px] px-2.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.045] dark:hover:bg-white/[0.065] focus-visible:outline-2 focus-visible:outline-primary"
                     >
-                      <span className="flex size-9 shrink-0 items-center justify-center text-muted-foreground">
+                      <span className="apple-recessed flex size-9 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground">
                         <Icon className="size-4" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-medium text-foreground">{place.name}</span>
-                        <span className="mt-1 block truncate text-[11px] text-muted-foreground">
+                        <span className="block truncate text-[13.5px] font-semibold text-foreground">{place.name}</span>
+                        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
                           {place.kind === 'dining' ? 'Dining' : 'Parking'} · {place.statusText}
                         </span>
                       </span>
-                      <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                      <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/45 transition-transform group-hover:translate-x-0.5" aria-hidden />
                     </button>
                   );
                 })}
@@ -324,10 +324,10 @@ export function BuildingList() {
           )}
           {visibleResidences.length > 0 && (
             <section className="mb-3">
-              <h2 className="px-3 pb-2 pt-1 text-[10px] font-medium uppercase tracking-[0.15em] text-muted-foreground">
+              <h2 className="px-2.5 pb-1.5 pt-1 text-[11px] font-semibold text-muted-foreground">
                 Residence halls
               </h2>
-              <div className="space-y-0">
+              <div className="space-y-0.5">
                 {visibleResidences.map((hall) => (
                   <button
                     key={hall.id}
@@ -337,16 +337,16 @@ export function BuildingList() {
                       select({ kind: 'residence', id: hall.id });
                     }}
                     aria-label={`Open ${hall.name}. ${hall.community} Community residence hall`}
-                    className="group flex w-full min-h-14 items-center gap-3 border-b border-border/60 px-3 py-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-primary"
+                    className="group flex w-full min-h-13 items-center gap-2.5 rounded-[12px] px-2.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.045] dark:hover:bg-white/[0.065] focus-visible:outline-2 focus-visible:outline-primary"
                   >
-                    <span className="flex size-9 shrink-0 items-center justify-center text-muted-foreground">
+                    <span className="apple-recessed flex size-9 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground">
                       <House className="size-4" aria-hidden />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-medium text-foreground">{hall.name}</span>
-                      <span className="mt-1 block truncate text-[11px] text-muted-foreground">{hall.community} Community · Residence hall</span>
+                      <span className="block truncate text-[13.5px] font-semibold text-foreground">{hall.name}</span>
+                      <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{hall.community} Community · Residence hall</span>
                     </span>
-                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/45 transition-transform group-hover:translate-x-0.5" aria-hidden />
                   </button>
                 ))}
               </div>
@@ -354,10 +354,10 @@ export function BuildingList() {
           )}
           {visibleMapBuildings.length > 0 && (
             <section className="mb-3">
-              <h2 className="px-3 pb-2 pt-1 text-[10px] font-medium uppercase tracking-[0.15em] text-muted-foreground">
+              <h2 className="px-2.5 pb-1.5 pt-1 text-[11px] font-semibold text-muted-foreground">
                 On the map
               </h2>
-              <div className="space-y-0">
+              <div className="space-y-0.5">
                 {visibleMapBuildings.map((place) => (
                   <button
                     key={place.id}
@@ -367,38 +367,38 @@ export function BuildingList() {
                       select({ kind: 'map-building', id: place.id });
                     }}
                     aria-label={`Open ${place.name} on the 3D map`}
-                    className="group flex w-full min-h-14 items-center gap-3 border-b border-border/60 px-3 py-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-primary"
+                    className="group flex w-full min-h-13 items-center gap-2.5 rounded-[12px] px-2.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.045] dark:hover:bg-white/[0.065] focus-visible:outline-2 focus-visible:outline-primary"
                   >
-                    <span className="flex size-9 shrink-0 items-center justify-center text-muted-foreground">
+                    <span className="apple-recessed flex size-9 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground">
                       <Building2 className="size-4" aria-hidden />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-medium text-foreground">{place.name}</span>
-                      <span className="mt-1 block truncate text-[11px] text-muted-foreground">
+                      <span className="block truncate text-[13.5px] font-semibold text-foreground">{place.name}</span>
+                      <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
                         {place.id === 'way/980371045' ? 'Athletics venue' : '3D campus building'}
                         {place.code ? ` · ${place.code}` : ''}
                       </span>
                     </span>
-                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/45 transition-transform group-hover:translate-x-0.5" aria-hidden />
                   </button>
                 ))}
               </div>
             </section>
           )}
           {favoriteBuildings.length + otherBuildings.length > 0 && (
-            <div className="flex items-center justify-between px-3 pb-2 pt-1">
-              <h2 className="text-[10px] font-medium uppercase tracking-[0.15em] text-muted-foreground">Buildings</h2>
-              <span className="text-[11px] tabular-nums text-muted-foreground">
+            <div className="flex items-center justify-between px-2.5 pb-1.5 pt-1.5">
+              <h2 className="text-[11px] font-semibold text-muted-foreground">Buildings</h2>
+              <span className="text-[11px] font-medium tabular-nums text-muted-foreground/75">
                 {favoriteBuildings.length + otherBuildings.length} shown
               </span>
             </div>
           )}
           {favoriteBuildings.length > 0 && (
-            <section className="mb-4">
-              <p className="px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+            <section className="mb-3">
+              <p className="px-2.5 pb-1 pt-1 text-[10.5px] font-semibold text-muted-foreground">
                 Favorites
               </p>
-              <div className="space-y-0">
+              <div className="space-y-0.5">
                 {favoriteBuildings.map((building) => (
                   <BuildingRow
                     key={`fav-${building.code}`}
@@ -412,7 +412,7 @@ export function BuildingList() {
               </div>
             </section>
           )}
-          <div className="space-y-0">
+          <div className="space-y-0.5">
             {otherBuildings.map((building) => (
               <BuildingRow
                 key={building.code}

@@ -220,4 +220,21 @@ describe('two-finger map navigation', () => {
       expect(controls.getPoseVersion()).toBe(vSettled);
     } finally { controls.dispose(); }
   });
+
+  it('scales flyTo duration smoothly across long campus distances with parabolic arc lift', () => {
+    const { controls } = touchRig();
+    try {
+      controls.setPose({ x: 0, z: 0, distance: 320, theta: 0 });
+      controls.flyTo({ x: 900, z: 0, distance: 320, theta: Math.PI });
+      // At 0.7s (old fixed duration), a long cross-campus glide must still be in flight.
+      controls.update(0.7);
+      expect(controls.isMoving()).toBe(true);
+      expect(controls.getPose().x).toBeLessThan(890);
+      // Long lateral hop at street distance lifts slightly mid-flight so it doesn't feel like teleporting.
+      expect(controls.getPose().distance).toBeGreaterThan(340);
+      controls.update(1.2);
+      expect(controls.getPose().x).toBeCloseTo(900, 1);
+      expect(controls.getPose().distance).toBeCloseTo(320, 1);
+    } finally { controls.dispose(); }
+  });
 });

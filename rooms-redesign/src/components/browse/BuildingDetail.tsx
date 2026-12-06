@@ -6,7 +6,9 @@ import { prefetchIribeInterior } from '@/components/interior/prefetch';
 // row expandable to a RoomTimeline. Reads the campus store directly (no props).
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { motion } from 'framer-motion';
 import { ChevronLeft, Footprints, MapPin, Navigation, RefreshCw, Star } from 'lucide-react';
+import { APPLE_SPRING_QUICK } from '@/lib/motion';
 import { Button } from '@/components/ui/button';
 import { useCampusStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
@@ -133,10 +135,10 @@ export function BuildingDetail() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Only navigation stays fixed; building details scroll with the rooms. */}
-      <div className="shrink-0 border-b border-border/70 px-3 py-2 sm:px-4">
+      <div className="apple-hairline shrink-0 border-b px-3.5 py-2.5 sm:px-4">
         <div className="flex items-center justify-between gap-2">
           <BackRow onBack={clearSelection} />
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1.5">
             <Button
               variant="ghost"
               size="icon-sm"
@@ -147,11 +149,11 @@ export function BuildingDetail() {
               aria-label={isFavorite ? `Remove ${building.name} from favorites` : `Add ${building.name} to favorites`}
               aria-pressed={isFavorite}
               title={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
-              className={cn('size-11', isFavorite && 'text-status-opening-soon')}
+              className={cn('apple-recessed size-8 rounded-full hover:bg-foreground/[0.08]', isFavorite && 'text-status-opening-soon')}
             >
-              <Star className={cn('size-4', isFavorite && 'fill-current')} />
+              <Star className={cn('size-3.5', isFavorite && 'fill-current')} />
             </Button>
-            <Button asChild variant="outline" size="sm" className="min-h-11 rounded-md border-primary/25 bg-primary/5 font-semibold text-primary hover:bg-primary/10 hover:text-primary">
+            <Button asChild variant="outline" size="sm" className="h-8 rounded-full border-primary/35 bg-primary/[0.12] px-3 text-xs font-semibold text-primary hover:bg-primary/[0.18] hover:text-primary dark:bg-primary/[0.22]">
               <a
                 href={getNavigationUrl(building.lat, building.lng)}
                 target="_blank"
@@ -159,7 +161,7 @@ export function BuildingDetail() {
                 aria-label={`Walking directions to ${building.name}`}
                 title="Walking directions"
               >
-                <Navigation className="size-3.5" />
+                <Navigation className="size-3" />
                 Directions
               </a>
             </Button>
@@ -169,74 +171,86 @@ export function BuildingDetail() {
       </div>
 
       <div ref={scrollRef} className="rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain" role="region" aria-label={`Details and rooms for ${building.name}`} tabIndex={0}>
-        <div className="border-b border-border/70 px-5 py-4 sm:px-6">
-          {building.code === 'IRB' && <button onClick={() => useInteriorStore.getState().enter()} className="mb-4 flex min-h-11 w-full items-center justify-between rounded-lg bg-foreground px-4 text-sm text-background">Enter building <span aria-hidden>↗</span></button>}
-          <h2 className="text-xl font-semibold leading-tight tracking-[-0.035em] text-foreground">
+        <div className="apple-hairline border-b px-4 py-4 sm:px-5">
+          {building.code === 'IRB' && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.97 }}
+              transition={APPLE_SPRING_QUICK}
+              onClick={() => useInteriorStore.getState().enter()}
+              className="mb-4 flex h-10 w-full items-center justify-between rounded-[13px] bg-primary px-4 text-[13.5px] font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
+            >
+              Enter 3D building <span aria-hidden>↗</span>
+            </motion.button>
+          )}
+          <h2 className="rooms-editorial-title text-[22px] leading-tight text-foreground">
             {building.name}
           </h2>
-          <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[11px] text-muted-foreground">
-            <span className="rounded-md border border-border/70 bg-muted/50 px-2 py-1 font-bold tracking-wide text-foreground/80">
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[11.5px] text-muted-foreground">
+            <span className="apple-recessed rounded-full px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-foreground">
               {building.code}
             </span>
             {building.kind === 'library' && (
-              <span className="rounded-md border border-border/70 bg-muted/50 px-2 py-1 font-medium text-foreground/80">
+              <span className="apple-recessed rounded-full px-2.5 py-0.5 text-[11px] font-medium text-foreground">
                 Library
               </span>
             )}
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
               <span className={cn('size-2 rounded-full', STATUS_DOT_CLASS[building.status])} />
               {building.dataIssue ? 'Limited data' : STATUS_LABEL[building.status]}
             </span>
-            <span className="font-medium text-foreground/80">{summary}</span>
+            <span className="font-medium tabular-nums text-foreground/80">{summary}</span>
             {walkMinutes != null && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 font-medium text-foreground/80">
+              <span className="apple-recessed inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium text-foreground/85">
                 <Footprints className="size-3" />
                 {walkMinutes} min walk
               </span>
             )}
           </div>
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.96 }}
+            transition={APPLE_SPRING_QUICK}
             onClick={() => focusPlaceOnMap(building.lat, building.lng, selectedRoomId ? 18.2 : 18)}
-            className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-md border border-border/80 bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/35 hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            className="apple-glass-card mt-3.5 inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/35 hover:bg-primary/[0.08] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
-            <MapPin className="size-3.5 text-primary" aria-hidden />
+            <MapPin className="size-3 text-primary" aria-hidden />
             View on 3D map
-          </button>
+          </motion.button>
         </div>
 
         {/* Full room list — all rooms stay visible, available first */}
-        <div className="space-y-2 px-4 pb-5 pt-3 sm:px-5">
+        <div className="space-y-2.5 px-3.5 pb-5 pt-3 sm:px-4">
           {(building.dataIssueSource === 'classrooms' || building.dataIssueSource === 'both') && (
-            <div role="status" className="flex items-center gap-3 rounded-lg border border-status-opening-soon/30 bg-status-opening-soon/10 px-3 py-2.5 text-xs text-foreground">
+            <div role="status" className="flex items-center gap-3 rounded-xl border border-status-opening-soon/30 bg-status-opening-soon/10 px-3 py-2.5 text-xs text-foreground">
               <p className="min-w-0 flex-1">
                 {dayFetchStatus === 'error'
                   ? 'Classroom availability could not load. These room statuses are unknown.'
                   : 'Checking classroom availability…'}
               </p>
               {dayFetchStatus === 'error' && (
-                <button type="button" onClick={retryDayData} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md px-2 font-semibold text-primary hover:bg-primary/10">
+                <button type="button" onClick={retryDayData} className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full px-2.5 font-semibold text-primary hover:bg-primary/10">
                   <RefreshCw className="size-3.5" /> Retry
                 </button>
               )}
             </div>
           )}
           {(building.dataIssueSource === 'library' || building.dataIssueSource === 'both') && (
-            <div role="status" className="flex items-center gap-3 rounded-lg border border-status-opening-soon/30 bg-status-opening-soon/10 px-3 py-2.5 text-xs text-foreground">
+            <div role="status" className="flex items-center gap-3 rounded-xl border border-status-opening-soon/30 bg-status-opening-soon/10 px-3 py-2.5 text-xs text-foreground">
               <p className="min-w-0 flex-1">
                 {libcalStatus !== 'error'
                   ? 'Checking library study rooms…'
                   : 'Library study rooms could not load. The room list is incomplete.'}
               </p>
               {libcalStatus === 'error' && (
-                <button type="button" onClick={retryLibCal} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md px-2 font-semibold text-primary hover:bg-primary/10">
+                <button type="button" onClick={retryLibCal} className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full px-2.5 font-semibold text-primary hover:bg-primary/10">
                   <RefreshCw className="size-3.5" /> Retry
                 </button>
               )}
             </div>
           )}
-          <div className="flex items-center justify-between gap-2 px-2 pb-1 pt-1">
-            <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-muted-foreground">Rooms in this building</p>
+          <div className="flex items-center justify-between gap-2 px-1 pb-0.5 pt-1">
+            <p className="text-[11px] font-semibold text-muted-foreground">Rooms in this building</p>
             {canFilterAvailable && (
               <button
                 type="button"
@@ -244,10 +258,10 @@ export function BuildingDetail() {
                 aria-pressed={onlyAvailable}
                 aria-label={onlyAvailable ? 'Show all rooms' : 'Show available rooms only'}
                 className={cn(
-                  'min-h-9 shrink-0 rounded-md border px-2.5 text-[11px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                  'h-7 shrink-0 rounded-full border px-2.5 text-[11px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
                   onlyAvailable
-                    ? 'border-primary/30 bg-primary/10 text-accent-foreground'
-                    : 'border-border/80 bg-card text-muted-foreground hover:border-primary/30 hover:text-foreground',
+                    ? 'border-primary/40 bg-primary/[0.13] text-primary dark:bg-primary/[0.22]'
+                    : 'apple-recessed text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground',
                 )}
               >
                 {onlyAvailable ? `Show all ${sortedRooms.length}` : `Show ${availableRooms.length} available`}
@@ -290,9 +304,9 @@ function BackRow({ onBack }: { onBack: () => void }) {
     <button
       type="button"
       onClick={onBack}
-      className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      className="apple-recessed inline-flex h-8 items-center gap-1 rounded-full px-3 text-xs font-semibold text-foreground transition-colors hover:bg-foreground/[0.08]"
     >
-      <ChevronLeft className="size-4" />
+      <ChevronLeft className="size-3.5" />
       All buildings
     </button>
   );

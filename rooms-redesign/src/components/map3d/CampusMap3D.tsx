@@ -25,7 +25,9 @@
 //     OSM attribution sits in the info sheet beside the other data credits.
 
 import { useEffect, useRef, useState } from 'react';
-import { Compass, LocateFixed, MapPinned, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Compass, LocateFixed, MapPinned, Minus, Plus, RotateCcw } from 'lucide-react';
+import { APPLE_SPRING_QUICK } from '@/lib/motion';
 import { useCampusStore, type CampusStore } from '@/lib/store';
 import { getStatusColors } from '@/lib/theme';
 import { playSelectionHaptic } from '@/lib/haptics.js';
@@ -78,54 +80,59 @@ const OVERLAY_CSS = `
 .m3d-marker { position: absolute; left: -20px; top: -20px; width: 40px; height: 40px;
   display: flex; align-items: center; justify-content: center; pointer-events: auto;
   cursor: pointer; contain: layout style; border-radius: 9999px; outline: none; }
-.m3d-marker:focus-visible { outline: 2px solid #e21833; outline-offset: 1px; }
-.m3d-marker::after { content: attr(data-name); position: absolute; bottom: calc(100% + 4px);
+.m3d-marker:focus-visible { outline: 2px solid #007AFF; outline-offset: 1px; }
+.m3d-marker::after { content: attr(data-name); position: absolute; bottom: calc(100% + 6px);
   left: 50%; transform: translate(-50%, 3px); z-index: 2; width: max-content;
   max-width: min(220px, calc(100vw - 24px));
-  padding: 6px 9px; border-radius: 7px; background: rgba(255, 253, 248, 0.97);
-  color: #292521; box-shadow: 0 3px 12px rgba(20, 18, 17, 0.26);
-  font-size: 11px; font-weight: 650; line-height: 1.3; text-align: center;
+  padding: 5px 10px; border-radius: 9999px; background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  color: #1c1c1e; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
+  font-size: 11px; font-weight: 600; line-height: 1.25; text-align: center;
   white-space: normal; overflow-wrap: anywhere; opacity: 0; visibility: hidden; pointer-events: none;
-  transition: opacity 120ms ease, transform 120ms ease; }
-.m3d-layer.m3d-dark .m3d-marker::after { background: rgba(38, 34, 30, 0.97); color: #f4f0e9; }
+  transition: opacity 140ms ease, transform 140ms ease; }
+.m3d-layer.m3d-dark .m3d-marker::after { background: rgba(36, 36, 40, 0.88);
+  border-color: rgba(255, 255, 255, 0.16); color: #f5f5f7;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
 .m3d-marker.m3d-selected::after { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
-.m3d-dot { width: 12px; height: 12px; border-radius: 9999px; border: 2px solid #fff;
-  box-shadow: 0 1px 4px rgba(35, 31, 26, 0.35); }
-.m3d-label { position: absolute; top: calc(50% + 8px); left: 50%; transform: translateX(-50%);
+.m3d-dot { width: 13px; height: 13px; border-radius: 9999px; border: 2px solid #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28); }
+.m3d-label { position: absolute; top: calc(50% + 9px); left: 50%; transform: translateX(-50%);
   white-space: nowrap; font-size: 10px; font-weight: 600; line-height: 1.2;
-  padding: 2px 6px; border-radius: 9999px; background: rgba(255, 253, 248, 0.94);
-  color: #4a443b; border: 1px solid rgba(35, 31, 26, 0.08);
-  box-shadow: 0 1px 3px rgba(35, 31, 26, 0.18); display: none; }
-.m3d-layer.m3d-dark .m3d-label { background: rgba(38, 34, 30, 0.94); color: #d8d2c8;
-  border-color: rgba(255, 255, 255, 0.09); }
+  padding: 2.5px 7px; border-radius: 9999px; background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(14px) saturate(180%); -webkit-backdrop-filter: blur(14px) saturate(180%);
+  color: #1c1c1e; border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16); display: none; }
+.m3d-layer.m3d-dark .m3d-label { background: rgba(36, 36, 40, 0.88); color: #f2f2f7;
+  border-color: rgba(255, 255, 255, 0.14); }
 .m3d-marker.m3d-selected .m3d-label { display: block; }
 .m3d-chip { display: flex; align-items: center; justify-content: center;
-  border-radius: 9999px; background: #fffdf8;
-  border: 2px solid #8c867a; box-shadow: 0 1px 4px rgba(35, 31, 26, 0.3); }
-.m3d-layer.m3d-dark .m3d-chip { background: #26221e; }
+  border-radius: 9999px; background: rgba(255, 255, 255, 0.92);
+  border: 2px solid #8e8e93; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24); }
+.m3d-layer.m3d-dark .m3d-chip { background: #2c2c2e; }
 .m3d-chip img { width: 14px; height: 14px; display: block; }
 .m3d-chip.m3d-dining { width: 24px; height: 24px; }
-.m3d-chip.m3d-parking { width: 20px; height: 20px; background: #3a352f; color: #fffdf8;
+.m3d-chip.m3d-parking { width: 20px; height: 20px; background: #2c2c2e; color: #fff;
   font-size: 11px; font-weight: 700; line-height: 1; }
 .m3d-marker.m3d-selected .m3d-dot, .m3d-marker.m3d-selected .m3d-chip {
-  box-shadow: 0 0 0 2px #e21833, 0 1px 4px rgba(35, 31, 26, 0.35); }
+  box-shadow: 0 0 0 2px #007AFF, 0 2px 8px rgba(0, 122, 255, 0.34); }
 .m3d-user { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
-.m3d-user-dot { width: 14px; height: 14px; border-radius: 9999px; background: #3b82c4;
-  border: 2.5px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+.m3d-user-dot { width: 14px; height: 14px; border-radius: 9999px; background: #007aff;
+  border: 2.5px solid #fff; box-shadow: 0 2px 6px rgba(0, 122, 255, 0.45);
   transform: translate(-50%, -50%); }
 .m3d-user-pulse { position: absolute; left: 0; top: 0; width: 14px; height: 14px;
-  border-radius: 9999px; background: rgba(59, 130, 196, 0.35);
+  border-radius: 9999px; background: rgba(0, 122, 255, 0.32);
   transform: translate(-50%, -50%); animation: m3d-user-ping 1.8s ease-out infinite; }
 @keyframes m3d-user-ping {
   0% { transform: translate(-50%, -50%) scale(1); opacity: 0.7; }
   100% { transform: translate(-50%, -50%) scale(3.2); opacity: 0; }
 }
-.m3d-shimmer { position: absolute; inset: 0; overflow: hidden; background: #f1ebe2; }
-.m3d-shimmer.m3d-shimmer-dark { background: #17140f; }
+.m3d-shimmer { position: absolute; inset: 0; overflow: hidden; background: #eef1ee; }
+.m3d-shimmer.m3d-shimmer-dark { background: #141416; }
 .m3d-shimmer::after { content: ''; position: absolute; top: -20%; bottom: -20%; left: -30%;
-  width: 45%; background: rgba(255, 253, 248, 0.5); filter: blur(48px);
+  width: 45%; background: rgba(255, 255, 255, 0.55); filter: blur(48px);
   animation: m3d-sheen 2.2s ease-in-out infinite; }
-.m3d-shimmer.m3d-shimmer-dark::after { background: rgba(239, 236, 231, 0.08); }
+.m3d-shimmer.m3d-shimmer-dark::after { background: rgba(255, 255, 255, 0.06); }
 @keyframes m3d-sheen {
   0% { transform: translateX(0); }
   100% { transform: translateX(320%); }
@@ -172,6 +179,7 @@ interface ResolvedTarget {
   compactPlace: boolean;
   residenceId?: string;
   mapBuildingId?: string;
+  diningId?: string;
   /** UMD building code when the selection is a building/room — used for the
    * 3D whole-building highlight. */
   code?: string;
@@ -191,6 +199,7 @@ function resolveSelectionTarget(s: CampusStore, centerFor?: BuildingCenterLookup
   let parkingName: string | undefined;
   let residenceId: string | undefined;
   let mapBuildingId: string | undefined;
+  let diningId: string | undefined;
   const isRoom = sel.kind === 'room';
 
   if (sel.kind === 'building' || sel.kind === 'room') {
@@ -209,6 +218,7 @@ function resolveSelectionTarget(s: CampusStore, centerFor?: BuildingCenterLookup
     if (hall) {
       lat = hall.lat;
       lng = hall.lng;
+      diningId = hall.id;
     }
   } else if (sel.kind === 'parking') {
     const lot = s.parking.find((p) => p.id === sel.id);
@@ -236,7 +246,7 @@ function resolveSelectionTarget(s: CampusStore, centerFor?: BuildingCenterLookup
 
   if (!validCoord(lat, lng)) return null;
   return { lat, lng, isRoom, compactPlace: true,
-    code, parkingName, residenceId, mapBuildingId };
+    code, parkingName, residenceId, mapBuildingId, diningId };
 }
 
 function hasSidePanel(): boolean {
@@ -269,44 +279,104 @@ function homeScreenAnchor() {
   const landscape = window.matchMedia(LANDSCAPE_SIDE_QUERY).matches;
   const panelRight = landscape
     ? 8 + Math.min(360, width * 0.53)
-    : 16 + Math.min(420, width * 0.42);
+    : 16 + Math.min(400, width * 0.40);
   return { screenX: Math.min(0.8, 0.5 + panelRight / (2 * width)), screenY: 0.5 };
 }
 
-/** Approach researched entrances from the side where their facade reads best. */
-function selectionBearing(code: string | null | undefined, residenceId?: string, mapBuildingId?: string): { bearing: number } | Record<string, never> {
-  if (code === 'MCK') return { bearing: -85 }; // east, facing McKeldin Mall
-  if (code === 'AJC') return { bearing: -85 }; // east, showing Clark Hall's glazed and shaded facade
-  if (code === 'HBK') return { bearing: 85 }; // west, facing Hornbake Plaza
-  // These modeled entrances face a specific campus approach. Selecting one
-  // should reveal that facade even when the user arrived from another angle.
-  if (code === 'EDU' || code === 'ARM' || code === 'SHM') return { bearing: -85 };
-  if (code === 'KEY' || code === 'MMH' || code === 'TYD' || code === 'WDS') return { bearing: 180 };
-  if (code === 'BPS' || code === 'HJP' || code === 'JMZ' || code === 'LEF'
-    || code === 'SKN' || code === 'SYM' || code === 'TLF') return { bearing: 0 };
-  if (residenceId === 'way/23543512') return { bearing: -85 }; // Anne Arundel's east portico
-  if (residenceId === 'way/23891414') return { bearing: 180 }; // Queen Anne's north portico and gable
-  if (residenceId === 'way/23585307') return { bearing: 85 }; // Dorchester's west entrance gable
-  if (residenceId === 'way/23891435') return { bearing: 180 }; // Somerset's north portico
-  if (residenceId === 'way/23579434') return { bearing: 180 }; // Caroline's courtyard entrance
-  if (residenceId === 'way/23546215') return { bearing: 85 }; // Worcester's mapped west stair entrance
-  if (mapBuildingId === 'way/24306090') return { bearing: -60 }; // Morrill's east tower, clear of its front tree
-  if (mapBuildingId === 'way/23546179') return { bearing: 180 }; // Chincoteague's north portico
-  if (mapBuildingId === 'way/23891545') return { bearing: 0 }; // Lee's south portico
-  if (mapBuildingId === 'way/23989098') return { bearing: -65 }; // Turner's east visitor entrance
-  if (mapBuildingId === 'way/23887405') return { bearing: -85 }; // Geology's Regents Drive portico
-  if (mapBuildingId === 'way/23970685') return { bearing: 180 }; // Mitchell's north portico
-  if (mapBuildingId === 'way/23543883') return { bearing: 0 }; // Nyumburu's south arcade
-  if (mapBuildingId === 'way/23585331') return { bearing: 0 }; // Health Center's south gable
-  if (mapBuildingId === 'way/980371045') return { bearing: -28 }; // whole SECU bowl and field
-  if (mapBuildingId === 'way/23988920' || mapBuildingId === 'way/1499355407')
-    return { bearing: -125 }; // Rossborough's surviving east front, clear of its nearest tree
+const CODE_BEARING: Record<string, number> = {
+  // South-facing main entrances / plazas
+  IRB: 15, // South plaza lobby + SW curved glass prow
+  CSI: 0, KEB: 0, CHE: 0, EGR: 0, PHY: 0, ATL: 0, ESJ: 0, BRB: 0, ANS: 0, CCC: 0, ASY: 0, SPH: 0,
+  BPS: 0, HJP: 0, JMZ: 0, LEF: 0, SKN: 0, SYM: 0, TLF: 0,
+  // North-facing porticos / approaches
+  KEY: 180, MMH: 180, TYD: 180, WDS: 180, MTH: 180, ARC: 178,
+  TMH: 165, // NNW curtain-wall facade facing Chapel Lawn
+  // East-facing facades (slight 5° oblique reveal unless diagonal)
+  MCK: -85, AJC: -85, EDU: -85, ARM: -85, SHM: -85, SQH: -85, TWS: -85,
+  PAC: -82, // Grand Pavilion plaza sightline
+  KNI: -45, // SE L-shaped courtyard Great Hall glazing
+  // West-facing facades
+  HBK: 85, AVW: 85, CHM: 85, MCB: 85, PLS: 85, VMH: 85, JMP: 90,
+};
+
+const RESIDENCE_BEARING: Record<string, number> = {
+  'way/23543512': -85, // Anne Arundel's east portico
+  'way/23891414': 180, // Queen Anne's north portico and gable
+  'way/23585307': 85,  // Dorchester's west entrance gable
+  'way/23891435': 180, // Somerset's north portico
+  'way/23579434': 180, // Caroline's courtyard entrance
+  'way/23546215': 85,  // Worcester's mapped west stair entrance
+  'way/120379719': 29,  // Oakland courtyard tower & entry canopy
+  'way/238683607': 0,   // Prince Frederick south lobby bay
+  'way/964453319': 0,   // Pyon-Chen south glazed entry
+  'way/964453320': 180, // Johnson-Whittle north glazed entry
+  'way/23543912': 90,   // La Plata west limestone portal
+  'way/23543927': -90,  // Cumberland east portico
+  'way/23545038': -150, // Denton NNE courtyard entrance
+  'way/23502736': 119,  // Elkton WNW courtyard entrance
+  'way/23502767': 180,  // Ellicott north courtyard portal
+  'way/23502732': -90,  // Hagerstown east courtyard portal
+  'way/23543940': 0,    // Cambridge south portico
+  'way/23543957': 90,   // Centreville west portico
+  'way/23543980': 0,    // Chestertown south doorway surround
+  'way/23543989': 0,    // Bel Air south doorway surround
+  'way/23545068': -61,  // Easton ESE courtyard entrance
+};
+
+const MAP_BUILDING_BEARING: Record<string, number> = {
+  'way/24306090': -60,  // Morrill's east tower, clear of its front tree
+  'way/23546179': 180,  // Chincoteague's north portico
+  'way/23891545': 0,    // Lee's south portico
+  'way/23989098': -65,  // Turner's east visitor entrance
+  'way/23887405': -85,  // Geology's Regents Drive portico
+  'way/23970685': 180,  // Mitchell's north portico
+  'way/23543883': 0,    // Nyumburu's south arcade
+  'way/23585331': 0,    // Health Center's south gable
+  'way/980371045': -28, // whole SECU bowl and field
+  'way/23988920': -125, // Rossborough's surviving east front, clear of tree
+  'way/1499355407': -125,
+  'way/23543832': 0,    // Stamp Student Union south mall portico
+  'way/23579314': -90,  // Memorial Chapel east portico & tower
+  'way/23502754': 180,  // Jones-Hill House (Cole) glazed north facade
+  'way/23545077': 0,    // Eppley Recreation Center south curtain wall
+  'way/23988568': 98,   // Ritchie Coliseum Baltimore Ave pediment
+  'way/23544752': 90,   // Miller Admin west colonnade down McKeldin Mall
+  'way/23972895': 31,   // Riggs Alumni Center SW 5-arch rotunda
+  'way/571025620': 26,  // The Hotel SSW podium/drop-off facade
+  'way/981881553': 0,   // Yahentamitsi Dining Hall south curtain wall
+  'way/23891590': 180,  // South Campus Dining Hall north plaza entrance
+  'way/23579583': 0,    // The Diner south courtyard & oculus
+};
+
+const DINING_BEARING: Record<string, number> = {
+  'yahentamitsi': 0,
+  '251-north': -62,
+  'south-campus': 180,
+  'north-campus-market': 0,
+};
+
+/** Approach researched entrances from the side where their front facade reads best. */
+function selectionBearing(
+  code: string | null | undefined,
+  residenceId?: string,
+  mapBuildingId?: string,
+  diningId?: string,
+): { bearing: number } | Record<string, never> {
+  if (code && CODE_BEARING[code] != null) return { bearing: CODE_BEARING[code] };
+  if (residenceId && RESIDENCE_BEARING[residenceId] != null) return { bearing: RESIDENCE_BEARING[residenceId] };
+  if (mapBuildingId && MAP_BUILDING_BEARING[mapBuildingId] != null) return { bearing: MAP_BUILDING_BEARING[mapBuildingId] };
+  if (mapBuildingId && RESIDENCE_BEARING[mapBuildingId] != null) return { bearing: RESIDENCE_BEARING[mapBuildingId] };
+  if (diningId && DINING_BEARING[diningId] != null) return { bearing: DINING_BEARING[diningId] };
   return {};
 }
 
 function selectionZoom(target: ResolvedTarget): number {
   if (target.code === 'HBK') return 18.8;
   if (target.isRoom) return 18.2;
+  if (target.code === 'EGR' || target.code === 'CHM' || target.code === 'ANS' || target.code === 'PAC') return 17.5;
+  if (target.code === 'SPH') return 17.7;
+  if (target.code === 'ATL' || target.code === 'VMH') return 17.8;
+  if (target.code === 'ARC') return 18.2;
   if (target.code === 'EDU' || target.code === 'KEY' || target.code === 'JMZ'
     || target.code === 'LEF' || target.code === 'MMH' || target.code === 'SHM'
     || target.code === 'SKN' || target.code === 'SYM' || target.code === 'TLF'
@@ -754,7 +824,7 @@ export default function CampusMap3D() {
           // Bring facade and roof details into view when a building is chosen.
           zoom: selectionZoom(target),
           pitch: selectionPitch,
-          ...selectionBearing(target.code, target.residenceId, target.mapBuildingId),
+          ...selectionBearing(target.code, target.residenceId, target.mapBuildingId, target.diningId),
           // The mobile detail sheet covers the lower part of the canvas;
           // desktop's browse panel occupies the left side. Keep the selected
           // geometry in the exposed part so its facade remains inspectable.
@@ -962,7 +1032,7 @@ export default function CampusMap3D() {
         }
         handleRef.current?.flyTo({
           lat, lng, zoom: t.zoom, pitch: t.pitch,
-          ...selectionBearing(selectedTarget?.code ?? null, selectedTarget?.residenceId, selectedTarget?.mapBuildingId),
+          ...selectionBearing(selectedTarget?.code ?? null, selectedTarget?.residenceId, selectedTarget?.mapBuildingId, selectedTarget?.diningId),
           ...(selectedTarget ? selectionScreenAnchor(selectedTarget) : {}),
           ...(t.screenX != null ? { screenX: t.screenX } : {}),
           ...(t.screenY != null ? { screenY: t.screenY } : {}),
@@ -1095,7 +1165,7 @@ export default function CampusMap3D() {
           }
           h.flyTo({
             lat, lng, zoom: pending.zoom, pitch: pending.pitch,
-            ...selectionBearing(selectedTarget?.code ?? null, selectedTarget?.residenceId, selectedTarget?.mapBuildingId),
+            ...selectionBearing(selectedTarget?.code ?? null, selectedTarget?.residenceId, selectedTarget?.mapBuildingId, selectedTarget?.diningId),
             ...(selectedTarget ? selectionScreenAnchor(selectedTarget) : {}),
             ...(pending.screenX != null ? { screenX: pending.screenX } : {}),
             ...(pending.screenY != null ? { screenY: pending.screenY } : {}),
@@ -1155,7 +1225,7 @@ export default function CampusMap3D() {
           lat: selected.lat,
           lng: selected.lng,
           zoom: next3D ? 18 : 18.2,
-          ...(next3D ? selectionBearing(selected.code, selected.residenceId, selected.mapBuildingId) : {}),
+          ...(next3D ? selectionBearing(selected.code, selected.residenceId, selected.mapBuildingId, selected.diningId) : {}),
           ...selectionScreenAnchor(selected),
         }
       : { ...view, ...homeScreenAnchor() };
@@ -1208,7 +1278,7 @@ export default function CampusMap3D() {
       {sceneState === 'loading' ? (
         <div className={`m3d-shimmer${darkMode ? ' m3d-shimmer-dark' : ''}`}>
           <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-            <div className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 shadow-sm">
+            <div className="apple-glass-hud flex items-center gap-2 rounded-full px-3.5 py-1.5">
               <span className="h-2 w-2 animate-pulse rounded-full bg-status-opening-soon" />
               <span className="text-[11px] font-medium text-muted-foreground">
                 Building 3D campus…
@@ -1219,8 +1289,8 @@ export default function CampusMap3D() {
       ) : null}
 
       {sceneState === 'error' ? (
-        <div className="absolute inset-0 flex items-center justify-center bg-muted p-6">
-          <div className="max-w-xs rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
+        <div className="absolute inset-0 flex items-center justify-center bg-muted/60 p-6">
+          <div className="apple-glass-panel max-w-xs rounded-[22px] p-6 text-center">
             <MapPinned className="mx-auto mb-3 h-7 w-7 text-muted-foreground" aria-hidden />
             <p className="text-sm font-semibold text-foreground">Campus map unavailable</p>
             <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
@@ -1229,9 +1299,9 @@ export default function CampusMap3D() {
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-background px-4 text-sm font-medium text-foreground shadow-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="apple-glass-card mt-4 inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-4 text-xs font-semibold text-foreground transition-colors hover:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <RotateCcw className="h-4 w-4" aria-hidden />
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden />
               Retry map
             </button>
           </div>
@@ -1239,56 +1309,71 @@ export default function CampusMap3D() {
       ) : null}
 
       {sceneState === 'ready' ? (
-        <div className="absolute right-2.5 top-2.5 z-20 flex flex-col gap-0.5 rounded-xl border border-border bg-card p-1 shadow-md max-[479px]:grid max-[479px]:w-[236px] max-[479px]:grid-cols-5">
-          <button
-            type="button"
-            onClick={toggleTilt}
-            className="flex h-11 w-11 items-center justify-center rounded-lg text-[11px] font-bold tracking-tight text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary"
-            title={is3D ? 'Switch to 2D view' : 'Switch to 3D view'}
-            aria-label={is3D ? 'Switch to 2D view' : 'Switch to 3D view'}
-          >
-            {is3D ? '2D' : '3D'}
-          </button>
-          <button
-            type="button"
-            onClick={recenter}
-            className="flex h-11 w-11 items-center justify-center rounded-lg text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary"
-            title="Recenter map"
-            aria-label="Recenter map"
-          >
-            <Compass className="h-4 w-4" aria-hidden />
-          </button>
-          <button
-            type="button"
-            onClick={toggleGeolocate}
-            className={`flex h-11 w-11 items-center justify-center rounded-lg transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary ${
-              geoActive ? 'text-[#3b82c4]' : 'text-foreground'
-            }`}
-            title={geoActive ? 'Stop showing my location' : 'Show my location'}
-            aria-label={geoActive ? 'Stop showing my location' : 'Show my location'}
-            aria-pressed={geoActive}
-          >
-            <LocateFixed className="h-4 w-4" aria-hidden />
-          </button>
-          <div className="mt-0.5 border-t border-border/70 pt-0.5 max-[479px]:col-span-2 max-[479px]:mt-0 max-[479px]:flex max-[479px]:justify-center max-[479px]:border-t-0 max-[479px]:pt-0">
-            <button
+        <div className="absolute right-4 top-4 z-20 flex flex-col items-end gap-2 max-[479px]:flex-row max-[479px]:items-center">
+          <div className="apple-glass-hud flex flex-col items-center rounded-full p-[3px] max-[479px]:flex-row">
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.90 }}
+              transition={APPLE_SPRING_QUICK}
+              onClick={toggleTilt}
+              className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-[11px] font-semibold tracking-tight text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-2 focus-visible:outline-primary"
+              title={is3D ? 'Switch to 2D view' : 'Switch to 3D view'}
+              aria-label={is3D ? 'Switch to 2D view' : 'Switch to 3D view'}
+            >
+              {is3D ? '2D' : '3D'}
+            </motion.button>
+            <span aria-hidden className="my-0.5 h-px w-4 bg-black/[0.08] dark:bg-white/[0.12] max-[479px]:mx-0.5 max-[479px]:my-0 max-[479px]:h-4 max-[479px]:w-px" />
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.90 }}
+              transition={APPLE_SPRING_QUICK}
+              onClick={recenter}
+              className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-2 focus-visible:outline-primary"
+              title="Recenter map"
+              aria-label="Recenter map"
+            >
+              <Compass className="h-[15px] w-[15px]" strokeWidth={1.9} aria-hidden />
+            </motion.button>
+            <span aria-hidden className="my-0.5 h-px w-4 bg-black/[0.08] dark:bg-white/[0.12] max-[479px]:mx-0.5 max-[479px]:my-0 max-[479px]:h-4 max-[479px]:w-px" />
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.90 }}
+              transition={APPLE_SPRING_QUICK}
+              onClick={toggleGeolocate}
+              className={`flex h-[30px] w-[30px] items-center justify-center rounded-full transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-2 focus-visible:outline-primary ${
+                geoActive ? 'text-[#007AFF]' : 'text-foreground'
+              }`}
+              title={geoActive ? 'Stop showing my location' : 'Show my location'}
+              aria-label={geoActive ? 'Stop showing my location' : 'Show my location'}
+              aria-pressed={geoActive}
+            >
+              <LocateFixed className="h-[15px] w-[15px]" strokeWidth={1.9} aria-hidden />
+            </motion.button>
+          </div>
+          <div className="apple-glass-hud flex flex-col items-center rounded-full p-[3px] max-[479px]:flex-row">
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.90 }}
+              transition={APPLE_SPRING_QUICK}
               onClick={() => zoomMap(0.7)}
-              className="flex h-11 w-11 items-center justify-center rounded-lg text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary"
+              className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-2 focus-visible:outline-primary"
               title="Zoom in"
               aria-label="Zoom in"
             >
-              <ZoomIn className="h-4 w-4" aria-hidden />
-            </button>
-            <button
+              <Plus className="h-[15px] w-[15px]" strokeWidth={2.1} aria-hidden />
+            </motion.button>
+            <span aria-hidden className="my-0.5 h-px w-4 bg-black/[0.08] dark:bg-white/[0.12] max-[479px]:mx-0.5 max-[479px]:my-0 max-[479px]:h-4 max-[479px]:w-px" />
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.90 }}
+              transition={APPLE_SPRING_QUICK}
               onClick={() => zoomMap(1 / 0.7)}
-              className="flex h-11 w-11 items-center justify-center rounded-lg text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary"
+              className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-2 focus-visible:outline-primary"
               title="Zoom out"
               aria-label="Zoom out"
             >
-              <ZoomOut className="h-4 w-4" aria-hidden />
-            </button>
+              <Minus className="h-[15px] w-[15px]" strokeWidth={2.1} aria-hidden />
+            </motion.button>
           </div>
         </div>
       ) : null}
@@ -1297,7 +1382,7 @@ export default function CampusMap3D() {
 
       {loadingStatus === 'idle' || loadingStatus === 'loading' ? (
         <div className="pointer-events-none absolute left-3 top-3 z-10">
-          <div className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 shadow-sm">
+          <div className="apple-glass-hud flex items-center gap-2 rounded-full px-3.5 py-1.5">
             <span className="h-2 w-2 animate-pulse rounded-full bg-status-opening-soon" />
             <span className="text-[11px] font-medium text-muted-foreground">
               Loading campus data…
@@ -1308,7 +1393,7 @@ export default function CampusMap3D() {
 
       {loadingStatus === 'error' ? (
         <div className="pointer-events-none absolute left-3 top-3 z-10">
-          <div className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 shadow-sm">
+          <div className="apple-glass-hud flex items-center gap-2 rounded-full px-3.5 py-1.5">
             <span className="h-2 w-2 rounded-full bg-status-unavailable" />
             <span className="text-[11px] font-medium text-muted-foreground">
               Live data unavailable

@@ -3,9 +3,11 @@
 // progress) and the minimum-duration filter chips in Now mode.
 
 import { lazy, Suspense, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Loader2, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Progress } from '@/components/ui/progress';
+import { APPLE_SPRING_GENTLE, APPLE_SPRING_QUICK } from '@/lib/motion';
 import { useCampusStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import type { ViewMode } from '@/types/campus';
@@ -72,8 +74,8 @@ export function ModeTabs() {
 
   return (
     <div className={cn(
-      'shrink-0 space-y-3 border-b border-border/70 px-5 pb-4 pt-4 sm:px-6',
-      !hasSidePanel && '!space-y-2 !pb-3 !pt-3',
+      'apple-hairline shrink-0 space-y-2.5 border-b px-4 pb-3 pt-2.5 sm:px-5',
+      !hasSidePanel && '!space-y-2 !pb-2.5 !pt-2',
       isLandscapeSidePanel && '!space-y-1.5 !px-3 !pb-2 !pt-2',
     )}>
       <ToggleGroup
@@ -84,30 +86,55 @@ export function ModeTabs() {
         }}
         aria-label="Availability view mode"
         spacing={1}
-        className="w-full rounded-xl border border-border/50 bg-muted/45 p-1"
+        className="apple-recessed relative w-full rounded-full p-[3px]"
       >
-        {MODE_OPTIONS.map((option) => (
-          <ToggleGroupItem
-            key={option.value}
-            value={option.value}
-            className={cn(
-              'flex-1 rounded-md text-xs font-semibold text-muted-foreground transition-colors',
-              compactPointerControls ? 'h-9' : 'h-11',
-              'data-[state=on]:bg-card data-[state=on]:text-accent-foreground data-[state=on]:shadow-sm data-[state=on]:ring-1 data-[state=on]:ring-border/60',
-              'hover:text-foreground'
-            )}
-          >
-            {option.label}
-          </ToggleGroupItem>
-        ))}
+        {MODE_OPTIONS.map((option) => {
+          const active = viewMode === option.value;
+          return (
+            <ToggleGroupItem
+              key={option.value}
+              value={option.value}
+              className={cn(
+                'relative z-10 flex-1 rounded-full border-0 !bg-transparent text-xs font-semibold shadow-none transition-colors hover:!bg-transparent data-[state=on]:!bg-transparent data-[state=on]:!shadow-none',
+                compactPointerControls ? 'h-7' : 'h-9',
+                active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {active && (
+                <motion.span
+                  layoutId="apple-mode-segment-pill"
+                  transition={APPLE_SPRING_QUICK}
+                  aria-hidden
+                  className="apple-segmented-thumb absolute inset-0 -z-10 rounded-full"
+                />
+              )}
+              {option.label}
+            </ToggleGroupItem>
+          );
+        })}
       </ToggleGroup>
 
-      {viewMode === 'schedule' && <Suspense fallback={<p className="text-xs text-muted-foreground">Loading planner…</p>}><SchedulePicker /></Suspense>}
+      <AnimatePresence initial={false}>
+        {viewMode === 'schedule' && (
+          <motion.div
+            key="schedule-picker"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={APPLE_SPRING_GENTLE}
+            className="overflow-hidden"
+          >
+            <Suspense fallback={<p className="text-xs text-muted-foreground">Loading planner…</p>}>
+              <div className="space-y-2 pt-0.5"><SchedulePicker /></div>
+            </Suspense>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {showDayFetch && (
         <div
           role={dayFetch.status === 'error' ? 'alert' : 'status'}
-          className="rounded-lg border border-border/60 bg-muted/40 px-3 py-2"
+          className="apple-glass-card rounded-xl px-3 py-2"
         >
           {dayFetch.status === 'loading' ? (
             <div className="space-y-1.5">
@@ -134,7 +161,7 @@ export function ModeTabs() {
               <button
                 type="button"
                 onClick={retryDayData}
-                className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-primary transition-colors hover:bg-primary/10"
+                className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
               >
                 <RefreshCw className="size-3" />
                 Retry
@@ -145,7 +172,7 @@ export function ModeTabs() {
       )}
 
       {viewMode === 'now' && (useCompactFilters || showFreshness) && (
-        <div className="flex min-h-9 items-center justify-between gap-2">
+        <div className="flex min-h-7 items-center justify-between gap-2">
           {useCompactFilters && (
             <button
               type="button"
@@ -153,26 +180,27 @@ export function ModeTabs() {
               aria-expanded={filtersOpen}
               aria-controls="availability-filters"
               className={cn(
-                'flex items-center gap-1.5 rounded-md px-2 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground',
-                compactPointerControls ? 'min-h-10' : 'min-h-11',
+                'apple-recessed flex items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-semibold text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground',
+                compactPointerControls ? 'h-7' : 'min-h-9',
+                filtersOpen && 'border-primary/35 bg-primary/10 text-primary',
                 isLandscapeSidePanel && 'text-[11px]',
               )}
             >
-              <SlidersHorizontal className="size-3.5" aria-hidden />
+              <SlidersHorizontal className="size-3" aria-hidden />
               Filters{minDurationMin > 0 || minCapacity > 0 ? ` · ${[minDurationMin > 0 ? `${minDurationMin / 60}h+ free` : '', minCapacity > 0 ? `${minCapacity}+ seats` : ''].filter(Boolean).join(' · ')}` : ''}
             </button>
           )}
           {showFreshness && (
-            <div className="ml-auto flex items-center gap-1 text-[11px] text-muted-foreground">
+            <div className="ml-auto flex items-center gap-1.5 text-[11px] text-muted-foreground">
               <span>Checked <time dateTime={new Date(dayFetch.updatedAt!).toISOString()}>{checkedTime}</time></span>
               <button
                 type="button"
                 onClick={refreshDayData}
                 aria-label="Refresh classroom availability"
                 title="Refresh classroom availability"
-                className={cn('inline-flex items-center justify-center gap-1 rounded-md text-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary', compactPointerControls ? 'min-h-9 min-w-9' : 'min-h-11 min-w-11')}
+                className={cn('inline-flex items-center justify-center gap-1 rounded-full px-1.5 font-semibold text-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary', compactPointerControls ? 'h-7' : 'min-h-9 min-w-9')}
               >
-                <RefreshCw className="size-3.5" aria-hidden />
+                <RefreshCw className="size-3" aria-hidden />
                 <span className="hidden sm:inline">Refresh</span>
               </button>
             </div>
@@ -180,56 +208,66 @@ export function ModeTabs() {
         </div>
       )}
 
-      {viewMode === 'now' && (!useCompactFilters || filtersOpen) && (
-        <div id="availability-filters" className="space-y-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 min-w-12 text-[11px] font-semibold text-muted-foreground">Free for</span>
-            {DURATION_OPTIONS.map((option) => {
-              const active = minDurationMin === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => setMinDuration(option.value)}
-                  aria-pressed={active}
-                  className={cn(
-                    'rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors',
-                    compactPointerControls ? 'min-h-10' : 'min-h-11',
-                    active
-                      ? 'border-primary/25 bg-primary/10 text-accent-foreground'
-                      : 'border-border/80 bg-card text-muted-foreground hover:border-foreground/25 hover:text-foreground'
-                  )}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Minimum seats filter">
-            <span className="mr-1 min-w-12 text-[11px] font-semibold text-muted-foreground">Seats</span>
-            {CAPACITY_OPTIONS.map((option) => {
-              const active = minCapacity === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => setMinCapacity(option.value)}
-                  aria-pressed={active}
-                  className={cn(
-                    'rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors',
-                    compactPointerControls ? 'min-h-10' : 'min-h-11',
-                    active
-                      ? 'border-primary/25 bg-primary/10 text-accent-foreground'
-                      : 'border-border/80 bg-card text-muted-foreground hover:border-foreground/25 hover:text-foreground'
-                  )}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {viewMode === 'now' && (!useCompactFilters || filtersOpen) && (
+          <motion.div
+            id="availability-filters"
+            key="availability-filters"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={APPLE_SPRING_GENTLE}
+            className="space-y-2 overflow-hidden pt-0.5"
+          >
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 min-w-12 text-[11px] font-semibold text-muted-foreground">Free for</span>
+              {DURATION_OPTIONS.map((option) => {
+                const active = minDurationMin === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => setMinDuration(option.value)}
+                    aria-pressed={active}
+                    className={cn(
+                      'rounded-full border px-2.5 text-[11px] font-semibold transition-colors',
+                      compactPointerControls ? 'h-7' : 'min-h-9',
+                      active
+                        ? 'border-primary/40 bg-primary/[0.13] text-primary dark:bg-primary/[0.22]'
+                        : 'apple-recessed text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground'
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Minimum seats filter">
+              <span className="mr-1 min-w-12 text-[11px] font-semibold text-muted-foreground">Seats</span>
+              {CAPACITY_OPTIONS.map((option) => {
+                const active = minCapacity === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => setMinCapacity(option.value)}
+                    aria-pressed={active}
+                    className={cn(
+                      'rounded-full border px-2.5 text-[11px] font-semibold transition-colors',
+                      compactPointerControls ? 'h-7' : 'min-h-9',
+                      active
+                        ? 'border-primary/40 bg-primary/[0.13] text-primary dark:bg-primary/[0.22]'
+                        : 'apple-recessed text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground'
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

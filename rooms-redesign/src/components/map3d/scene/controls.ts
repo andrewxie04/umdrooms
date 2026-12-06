@@ -50,8 +50,8 @@ const TWIST_THRESHOLD = THREE.MathUtils.degToRad(5);
 const MAX_TWIST_STEP = Math.PI / 4; // reject pointer swaps / crossings
 const MIN_EFFECTIVE_PHI = 0.02; // avoids a degenerate straight-down lookAt
 
-function easeInOutQuart(t: number): number {
-  return t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2;
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 interface PinchMetrics {
@@ -67,7 +67,7 @@ export class MapControls {
   private opts: MapControlsOptions;
   private cur: CameraPose = { x: 0, z: 0, distance: 1900, theta: 0, phi: 0.49 };
   private goal: CameraPose = { ...this.cur };
-  private tween: { t: number; dur: number; from: CameraPose; to: CameraPose } | null = null;
+  private tween: { t: number; dur: number; arcBoost: number; from: CameraPose; to: CameraPose } | null = null;
   private pointers = new Map<number, { x: number; y: number }>();
   private mode: 'none' | 'pan' | 'rotate' | 'pinch' = 'none';
   private pinchPrev: PinchMetrics | null = null;
@@ -150,8 +150,9 @@ export class MapControls {
     return { ...this.goal };
   }
 
-  /** Starts a ~durationMs easeInOutCubic tween toward the target pose. */
-  flyTo(partial: Partial<CameraPose>, durationMs = 1200): void {
+  /** Starts a smooth easeInOutCubic tween toward the target pose. When durationMs
+   * is omitted, duration scales organically with travel distance and bearing sweep. */
+  flyTo(partial: Partial<CameraPose>, durationMs?: number): void {
     const to: CameraPose = { ...this.goal };
     if (partial.x != null) to.x = this.clampPan(partial.x);
     if (partial.z != null) to.z = this.clampPan(partial.z);
@@ -165,9 +166,22 @@ export class MapControls {
       ) - Math.PI;
       to.theta = this.cur.theta + d;
     }
+    const horizDist = Math.hypot(to.x - this.cur.x, to.z - this.cur.z);
+    const dTheta = Math.abs(to.theta - this.cur.theta);
+    const dLogDist = Math.abs(Math.log(to.distance / Math.max(1, this.cur.distance)));
+    const adaptiveMs = THREE.MathUtils.clamp(
+      950 + Math.min(550, horizDist * 0.65) + Math.min(250, dTheta * 120) + Math.min(200, dLogDist * 130),
+      950,
+      1650,
+    );
+    const durMs = durationMs ?? adaptiveMs;
+    const arcBoost = horizDist > 240 && Math.max(this.cur.distance, to.distance) < 600
+      ? Math.min(0.45, (horizDist - 240) / 1400)
+      : 0;
     this.tween = {
       t: 0,
-      dur: Math.max(0.001, durationMs / 1000),
+      dur: Math.max(0.001, durMs / 1000),
+      arcBoost,
       from: { ...this.cur },
       to,
     };
@@ -184,7 +198,7 @@ export class MapControls {
    * pending goal, so taps during the animation accumulate predictably. */
   zoomBy(factor: number): void {
     if (!Number.isFinite(factor) || factor <= 0) return;
-    this.flyTo({ distance: this.zoomDistance(factor) }, 260);
+    this.flyTo({ distance: this.zoomDistance(factor) }, 320);
   }
 
   /** Keep a button zoom moving in the direction the user tapped even if a
@@ -204,11 +218,12 @@ export class MapControls {
     if (this.tween) {
       this.tween.t += dt;
       const p = Math.min(1, this.tween.t / this.tween.dur);
-      const e = easeInOutQuart(p);
-      const { from, to } = this.tween;
+      const e = easeInOutCubic(p);
+      const { from, to, arcBoost } = this.tween;
       this.cur.x = THREE.MathUtils.lerp(from.x, to.x, e);
       this.cur.z = THREE.MathUtils.lerp(from.z, to.z, e);
-      this.cur.distance = from.distance * Math.pow(to.distance / from.distance, e);
+      this.cur.distance = from.distance * Math.pow(to.distance / from.distance, e)
+        * (arcBoost > 0 ? Math.exp(arcBoost * Math.sin(Math.PI * p)) : 1);
       this.cur.theta = THREE.MathUtils.lerp(from.theta, to.theta, e);
       this.cur.phi = THREE.MathUtils.lerp(from.phi, to.phi, e);
       if (p >= 1) {
