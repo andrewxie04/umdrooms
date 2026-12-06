@@ -22,6 +22,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { animate, motion, useMotionValue, useReducedMotion } from 'framer-motion';
 import { PanelLeftClose, PanelLeftOpen, Search, X } from 'lucide-react';
 import { APPLE_SPRING_GENTLE, APPLE_SPRING_QUICK } from '@/lib/motion';
@@ -371,114 +372,118 @@ export default function AppShell({ children }: { children: ReactNode }) {
     else setSnapIndex(MAP_STOP);
   };
 
-  return (
-    <MobileSheetContext.Provider value={mobileSheetValue}>
-      <motion.section
-        role="region"
-        aria-label="Campus availability browser"
-        style={{ y: sheetY }}
-        className="fixed inset-x-0 bottom-0 z-30 flex h-[100dvh] flex-col overflow-hidden rounded-t-[24px] border-t border-black/[0.08] bg-[#F2F2F7] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.65),0_-10px_36px_rgba(0,0,0,0.18)] will-change-transform dark:border-white/[0.12] dark:bg-[#1C1C1E] dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.14),0_-14px_44px_rgba(0,0,0,0.62)]"
+  const mobileSheet = (
+    <motion.section
+      role="region"
+      aria-label="Campus availability browser"
+      style={{ y: sheetY }}
+      className="fixed inset-x-0 top-0 z-30 flex h-[calc(100lvh+120px)] flex-col overflow-hidden rounded-t-[24px] border-t border-black/[0.08] bg-[#F2F2F7] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.65),0_-10px_36px_rgba(0,0,0,0.18)] will-change-transform dark:border-white/[0.12] dark:bg-[#1C1C1E] dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.14),0_-14px_44px_rgba(0,0,0,0.62)]"
+    >
+      <div
+        onPointerDown={handleSheetPointerDown}
+        onPointerMove={handleSheetPointerMove}
+        onPointerUp={finishSheetDrag}
+        onPointerCancel={finishSheetDrag}
+        className="relative flex h-8 shrink-0 touch-none select-none items-center justify-center px-3"
       >
+        <button
+          type="button"
+          onClick={handleGrabberTap}
+          aria-label={snapIndex === MAP_STOP ? 'Expand sheet' : snapIndex === FULL_STOP ? 'Restore sheet to half height' : 'Collapse sheet to map'}
+          className="flex h-8 w-24 items-center justify-center focus-visible:outline-none"
+        >
+          <span aria-hidden className="h-[5px] w-9 rounded-full bg-black/[0.22] dark:bg-white/[0.32]" />
+        </button>
+      </div>
+
+      {snapIndex === MAP_STOP && (
         <div
           onPointerDown={handleSheetPointerDown}
           onPointerMove={handleSheetPointerMove}
           onPointerUp={finishSheetDrag}
           onPointerCancel={finishSheetDrag}
-          className="relative flex h-8 shrink-0 touch-none select-none items-center justify-center px-3"
+          className="touch-none select-none px-4 pb-2"
         >
-          <button
-            type="button"
-            onClick={handleGrabberTap}
-            aria-label={snapIndex === MAP_STOP ? 'Expand sheet' : snapIndex === FULL_STOP ? 'Restore sheet to half height' : 'Collapse sheet to map'}
-            className="flex h-8 w-24 items-center justify-center focus-visible:outline-none"
-          >
-            <span aria-hidden className="h-[5px] w-9 rounded-full bg-black/[0.22] dark:bg-white/[0.32]" />
-          </button>
-        </div>
-
-        {snapIndex === MAP_STOP && (
-          <div
-            onPointerDown={handleSheetPointerDown}
-            onPointerMove={handleSheetPointerMove}
-            onPointerUp={finishSheetDrag}
-            onPointerCancel={finishSheetDrag}
-            className="touch-none select-none px-4 pb-2"
-          >
-            {selected ? (
-              <div className="apple-glass-card flex w-full items-center gap-2 rounded-[14px] pr-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!suppressClickRef.current) setSnapIndex(HALF_STOP);
-                  }}
-                  aria-label={`Show details for ${selectedName ?? 'selected place'}`}
-                  className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-3.5 text-left transition-transform active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
-                >
-                  {selectedBuildingStatus && (
-                    <span
-                      aria-hidden
-                      className={`size-2.5 shrink-0 rounded-full ${STATUS_DOT_CLASS[selectedBuildingStatus]}`}
-                    />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="mac-title3 truncate text-foreground" title={selectedName}>
-                      {selectedName ?? 'Selected place'}
-                    </p>
-                    <p className="mac-subhead mt-0.5 truncate tabular-nums text-muted-foreground">
-                      {selectedRoomBuildingName ?? selectedSummary ?? 'Tap to view details'}
-                    </p>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    useCampusStore.getState().clearSelection();
-                  }}
-                  aria-label="Clear selected place"
-                  className="apple-recessed inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
-                >
-                  <X className="size-3.5" strokeWidth={2} aria-hidden />
-                </button>
-              </div>
-            ) : (
+          {selected ? (
+            <div className="apple-glass-card flex w-full items-center gap-2 rounded-[14px] pr-2.5">
               <button
                 type="button"
                 onClick={() => {
                   if (!suppressClickRef.current) setSnapIndex(HALF_STOP);
                 }}
-                aria-label="Search campus buildings, rooms, and classes"
-                className="apple-recessed flex h-10 w-full items-center gap-2.5 rounded-full px-3.5 text-left transition-[background-color,transform] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                aria-label={`Show details for ${selectedName ?? 'selected place'}`}
+                className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-3.5 text-left transition-transform active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
               >
-                <Search className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.85} aria-hidden />
-                <span className="min-w-0 flex-1 truncate text-[15px] text-muted-foreground">
-                  Search places, rooms, classes…
-                </span>
-                {openBuildingCount > 0 && (
-                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-status-available/[0.14] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-status-available">
-                    <span aria-hidden className="size-1.5 rounded-full bg-status-available" />
-                    {openBuildingCount} open
-                  </span>
+                {selectedBuildingStatus && (
+                  <span
+                    aria-hidden
+                    className={`size-2.5 shrink-0 rounded-full ${STATUS_DOT_CLASS[selectedBuildingStatus]}`}
+                  />
                 )}
+                <div className="min-w-0 flex-1">
+                  <p className="mac-title3 truncate text-foreground" title={selectedName}>
+                    {selectedName ?? 'Selected place'}
+                  </p>
+                  <p className="mac-subhead mt-0.5 truncate tabular-nums text-muted-foreground">
+                    {selectedRoomBuildingName ?? selectedSummary ?? 'Tap to view details'}
+                  </p>
+                </div>
               </button>
-            )}
-          </div>
-        )}
-
-        {/* Keep local dates and room state when temporarily exploring the map.
-            Bound scrolling to the visible detent (or FULL_STOP while dragging) so
-            the scroll container never fights sheet gestures or clips mid-drag. */}
-        <div
-          className="flex min-h-0 shrink-0 flex-col overflow-hidden"
-          style={{
-            display: snapIndex === MAP_STOP && !isDragging ? 'none' : undefined,
-            height: `calc(100dvh * ${isDragging ? snapPoints[FULL_STOP] : snapPoints[snapIndex]} - 2rem)`,
-          }}
-        >
-          {children}
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  useCampusStore.getState().clearSelection();
+                }}
+                aria-label="Clear selected place"
+                className="apple-recessed inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+              >
+                <X className="size-3.5" strokeWidth={2} aria-hidden />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                if (!suppressClickRef.current) setSnapIndex(HALF_STOP);
+              }}
+              aria-label="Search campus buildings, rooms, and classes"
+              className="apple-recessed flex h-10 w-full items-center gap-2.5 rounded-full px-3.5 text-left transition-[background-color,transform] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            >
+              <Search className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.85} aria-hidden />
+              <span className="min-w-0 flex-1 truncate text-[15px] text-muted-foreground">
+                Search places, rooms, classes…
+              </span>
+              {openBuildingCount > 0 && (
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-status-available/[0.14] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-status-available">
+                  <span aria-hidden className="size-1.5 rounded-full bg-status-available" />
+                  {openBuildingCount} open
+                </span>
+              )}
+            </button>
+          )}
         </div>
-      </motion.section>
+      )}
+
+      {/* Keep local dates and room state when temporarily exploring the map.
+          Bound scrolling to the visible detent (or FULL_STOP while dragging) so
+          the scroll container never fights sheet gestures or clips mid-drag. */}
+      <div
+        className="flex min-h-0 shrink-0 flex-col overflow-hidden"
+        style={{
+          display: snapIndex === MAP_STOP && !isDragging ? 'none' : undefined,
+          height: `calc(100dvh * ${isDragging ? snapPoints[FULL_STOP] : snapPoints[snapIndex]} - 2rem)`,
+        }}
+      >
+        {children}
+      </div>
+    </motion.section>
+  );
+
+  return (
+    <MobileSheetContext.Provider value={mobileSheetValue}>
+      {typeof document !== 'undefined' ? createPortal(mobileSheet, document.body) : mobileSheet}
     </MobileSheetContext.Provider>
   );
 }

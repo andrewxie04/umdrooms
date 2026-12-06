@@ -110,6 +110,7 @@
   }
   html,
   body {
+    @apply bg-background text-foreground;
     overscroll-behavior: none;
     touch-action: manipulation;
   }
@@ -120,9 +121,6 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
-  }
-  body {
-    @apply bg-background text-foreground;
   }
   h1,
   h2,

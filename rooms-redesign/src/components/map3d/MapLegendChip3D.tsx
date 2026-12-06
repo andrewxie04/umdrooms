@@ -2,10 +2,10 @@
 //
 // Tiny collapsible status legend. Full data credits live in the info sheet.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown, Info } from 'lucide-react';
-import { APPLE_SPRING, APPLE_SPRING_GENTLE, APPLE_SPRING_QUICK } from '@/lib/motion';
+import { Info, X } from 'lucide-react';
+import { APPLE_SPRING_QUICK } from '@/lib/motion';
 import { useCampusStore } from '@/lib/store';
 import { useMediaQuery } from '@/components/shell/useMediaQuery';
 import { SIDE_PANEL_QUERY } from '@/components/shell/layout';
@@ -21,53 +21,74 @@ export default function MapLegendChip3D({ dimmed = false }: { dimmed?: boolean }
   const setLegendOpen = useCampusStore((s) => s.setLegendOpen);
   const hasSidePanel = useMediaQuery(SIDE_PANEL_QUERY);
   const [collapsed, setCollapsed] = useState(true);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (collapsed) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (wrapRef.current && e.target instanceof Node && !wrapRef.current.contains(e.target)) {
+        setCollapsed(true);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCollapsed(true);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [collapsed]);
 
   return (
     <div
+      ref={wrapRef}
       data-map-legend
-      className={`absolute z-20 flex flex-col items-start gap-1.5 select-none transition-opacity duration-200 ${hasSidePanel ? 'bottom-4 right-4 items-end' : 'left-3 top-[max(0.75rem,env(safe-area-inset-top))]'} ${dimmed ? 'pointer-events-none opacity-20' : collapsed ? 'opacity-90 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'}`}
+      className={`absolute z-20 flex touch-none select-none flex-col items-start gap-1.5 transition-opacity duration-200 ${hasSidePanel ? 'bottom-4 right-4 items-end' : 'left-3 top-[max(0.75rem,env(safe-area-inset-top))]'} ${dimmed ? 'pointer-events-none opacity-20' : collapsed ? 'opacity-90 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'}`}
     >
       {!legendOpen && (
-        <motion.div
-          layout
-          transition={APPLE_SPRING}
-          className={`apple-glass-hud overflow-hidden ${collapsed ? 'rounded-full' : `rounded-[16px] ${hasSidePanel ? '' : 'max-w-[calc(100vw-5.5rem)] sm:max-w-none'}`}`}
-        >
+        <div className="relative">
           <motion.button
             type="button"
-            whileTap={{ scale: 0.95 }}
+            whileTap={{ scale: 0.94 }}
             transition={APPLE_SPRING_QUICK}
             onClick={() => setCollapsed((c) => !c)}
-            className={collapsed
-              ? `flex items-center gap-1.5 text-foreground transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/75 ${hasSidePanel ? 'h-7 px-2.5' : 'h-9 px-3'}`
-              : 'mac-section-header flex h-8 w-full items-center justify-between gap-3 px-3 text-foreground/95 transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70'}
+            className={`apple-glass-hud flex items-center gap-1.5 rounded-full text-foreground transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/75 ${hasSidePanel ? 'h-7 px-2.5' : 'h-9 px-3'}`}
             aria-expanded={!collapsed}
             aria-label={collapsed ? 'Show map legend' : 'Hide map legend'}
             title={collapsed ? 'Map status legend' : 'Hide legend'}
           >
-            {collapsed ? (
-              <span className="flex items-center gap-1.5" aria-hidden>
-                <span className="size-[7px] rounded-full bg-status-available ring-1 ring-black/[0.08] dark:ring-white/[0.16]" />
-                <span className="size-[7px] rounded-full bg-status-opening-soon ring-1 ring-black/[0.08] dark:ring-white/[0.16]" />
-                <span className="size-[7px] rounded-full bg-status-unavailable ring-1 ring-black/[0.08] dark:ring-white/[0.16]" />
-              </span>
-            ) : (
-              <>
-                <span>Legend</span>
-                <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" strokeWidth={1.75} aria-hidden />
-              </>
-            )}
+            <span className="flex items-center gap-1.5" aria-hidden>
+              <span className="size-[7px] rounded-full bg-status-available ring-1 ring-black/[0.08] dark:ring-white/[0.16]" />
+              <span className="size-[7px] rounded-full bg-status-opening-soon ring-1 ring-black/[0.08] dark:ring-white/[0.16]" />
+              <span className="size-[7px] rounded-full bg-status-unavailable ring-1 ring-black/[0.08] dark:ring-white/[0.16]" />
+            </span>
           </motion.button>
-          <AnimatePresence initial={false}>
+
+          <AnimatePresence>
             {!collapsed && (
               <motion.div
-                key="legend-items"
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={APPLE_SPRING_GENTLE}
-                className="apple-hairline overflow-hidden border-t"
+                key="legend-popover"
+                role="dialog"
+                aria-label="Map status legend"
+                initial={{ opacity: 0, scale: 0.95, y: hasSidePanel ? 4 : -4 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: hasSidePanel ? 4 : -4 }}
+                transition={APPLE_SPRING_QUICK}
+                className={`apple-glass-hud absolute z-30 w-48 overflow-hidden rounded-[16px] ${hasSidePanel ? 'bottom-full right-0 mb-1.5 origin-bottom-right' : 'left-0 top-full mt-1.5 max-w-[calc(100vw-5.5rem)] origin-top-left'}`}
               >
+                <div className="apple-hairline flex h-8 items-center justify-between border-b px-3">
+                  <span className="mac-section-header text-foreground/95">Legend</span>
+                  <button
+                    type="button"
+                    onClick={() => setCollapsed(true)}
+                    aria-label="Close legend"
+                    className="-mr-1 inline-flex size-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/[0.10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                  >
+                    <X className="size-3.5" strokeWidth={1.9} aria-hidden />
+                  </button>
+                </div>
                 <div className="space-y-1.5 px-3 pb-2.5 pt-2">
                   {ITEMS.map((item) => (
                     <div key={item.key} className="flex items-center gap-2">
@@ -94,7 +115,7 @@ export default function MapLegendChip3D({ dimmed = false }: { dimmed?: boolean }
               </motion.div>
             )}
           </AnimatePresence>
-        </motion.div>
+        </div>
       )}
     </div>
   );
