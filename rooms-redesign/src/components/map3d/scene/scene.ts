@@ -15,10 +15,10 @@ import { createWaterNormalMap, setWaterUVs } from './water-surface';
 import * as THREE from 'three';
 import { MapControls } from './controls';
 import { campusFrameInterval, campusPixelRatio, deferAmbientFrame } from './render-budget';
-import { uniqueBuildingFootprints } from './building-footprints';
 import type { CameraPose } from './controls';
 import { buildSceneGeometriesOffThread, startGeometryWorker } from './geometry-transfer';
-import { buildingSolidGeometry } from './geometry';
+import { extrudeBuildingSolid, HIGHLIGHT_MARGIN, HIGHLIGHT_OUTSET } from './building-solid';
+import { loadCampusData, loadCampusTrees } from './campus-data-cache';
 import { RESIDENCE_HALLS } from '@/lib/residenceHalls';
 import { extrudeFootprint, mergeAll, outsetRing, ringToShapePoints } from './geom-utils';
 import { buildDrivingCarGeometry } from './cars';
@@ -33,9 +33,6 @@ import type { CampusData, CampusSceneHandle } from './types';
 import { PARKING_HIGHLIGHT_TARGETS } from '../../../lib/parkingData.js';
 import { computeSunPosition } from '../../../lib/solar';
 
-const DATA_URL = `${import.meta.env.BASE_URL}campus-data.json`;
-const TREES_URL = `${import.meta.env.BASE_URL}campus-trees.json`;
-
 const FOV = 45;
 const MIN_DISTANCE = 80;
 const MAX_DISTANCE = 4000;
@@ -44,7 +41,7 @@ const PAN_BOUND = 2300; // meters around the campus center — covers Paint Bran
 const INITIAL_DISTANCE = 2600 * Math.pow(2, 15 - HOME_VIEW.zoom);
 const INITIAL_PHI = THREE.MathUtils.degToRad(90 - HOME_VIEW.pitch);
 const INITIAL_THETA = THREE.MathUtils.degToRad(HOME_VIEW.bearing);
-const FLYTO_DURATION_MS = 1200;
+const FLYTO_DURATION_MS = 700;
 const PULSE_PERIOD_MS = 1600;
 const PULSE_COLOR = 0xe21833; // UMD red
 const PULSE_Y = 0.7;
@@ -125,6 +122,10 @@ export interface CampusSceneHandleV2 extends CampusSceneHandle {
    * meters, phi = polar angle from +y (radians), theta = bearing of the view
    * direction (radians, clockwise from north). */
   getPose(): { x: number; z: number; distance: number; phi: number; theta: number };
+  /** Allocation-free counter incremented whenever the camera pose changes. */
+  getPoseVersion(): number;
+  /** True while the camera is actively panning, zooming, or flying. */
+  isMoving(): boolean;
   /** Zoom step; an optional geographic anchor stays at the given screen point. */
   zoomBy(factor: number, anchor?: { lat: number; lng: number; screenX: number; screenY: number }): void;
   /** Selectable room building or residence hall under a screen tap. */
@@ -159,23 +160,21 @@ export async function createCampusScene(
 ): Promise<CampusSceneHandleV2> {
   // Both datasets are needed before geometry can be built. Start the smaller
   // tree request while the campus response is still downloading/parsing.
-  const campusPromise = fetch(DATA_URL);
+  const campusPromise = loadCampusData();
   // Load the geometry worker's script alongside the data it will process.
   const geometryWorker = startGeometryWorker();
-  const treesPromise = fetch(TREES_URL)
-    .then((response) => response.ok ? response.json() as Promise<CampusData['trees']> : undefined)
-    .catch(() => undefined);
-  const res = await campusPromise;
-  if (!res.ok) {
+  const treesPromise = loadCampusTrees();
+  let rawData: CampusData;
+  try {
+    rawData = await campusPromise;
+  } catch (err) {
     geometryWorker?.terminate();
-    throw new Error(`Failed to load campus-data.json (HTTP ${res.status})`);
+    throw err;
   }
-  const data = (await res.json()) as CampusData;
-  data.buildings = uniqueBuildingFootprints(data.buildings);
   // The separate snapshot comes from UMD's campus plant inventory. If it is
   // unavailable, the handful of OSM points in campus-data remain usable.
   const loadedTrees = await treesPromise;
-  if (loadedTrees) data.trees = loadedTrees;
+  const data: CampusData = loadedTrees ? { ...rawData, trees: loadedTrees } : rawData;
   const proj = createProjection(data);
   // Room metadata points can sit tens of meters away from the visible model.
   // Use the largest mapped footprint for each code as the marker/fly target.
@@ -215,6 +214,8 @@ export async function createCampusScene(
   renderer.toneMappingExposure = 0.9; // the solar palette adjusts this at dusk/night
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   const canvas = renderer.domElement;
   canvas.style.display = 'block';
   canvas.style.width = '100%';
@@ -231,26 +232,75 @@ export async function createCampusScene(
   scene.fog = fog;
   const camera = new THREE.PerspectiveCamera(FOV, 1, 30, 11000);
 
-  // Lightweight invisible solids make every named footprint tappable. Empty
-  // campus taps keep the map's current selection.
+  // -- merged campus geometry ------------------------------------------------------
+  const geoms = await buildSceneGeometriesOffThread(data, proj, geometryWorker);
+  if (!geoms.buildings.getAttribute('uv')) addWorldBuildingUV(geoms.buildings);
+  if (!geoms.roads.getAttribute('uv')) addWorldSurfaceUV(geoms.roads);
+  if (!geoms.areas.getAttribute('uv')) addWorldSurfaceUV(geoms.areas);
+  if (!geoms.water.getAttribute('uv')) setWaterUVs(geoms.water);
+
+  // Lightweight 2D AABB broad-phase + lazy extruded pick meshes keep startup
+  // and hover picking cheap without importing landmark builders on the main thread.
+  type PickTag = { kind: 'building' | 'residence' | 'map-building'; id: string };
+  interface PickCandidate {
+    box: THREE.Box3;
+    pick: PickTag;
+    building: CampusData['buildings'][number];
+    maxHeight: number;
+    mesh: THREE.Mesh | null | undefined;
+  }
   const pickMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
-  const pickMeshes: THREE.Mesh[] = [];
+  const pickCandidates: PickCandidate[] = [];
   const residenceIds = new Set(RESIDENCE_HALLS.map((hall) => hall.id));
   for (const building of data.buildings) {
     if (!building.umdCode && !residenceIds.has(building.id) && !building.name) continue;
-    const geometry = buildingSolidGeometry(building, proj);
-    if (!geometry) continue;
-    const mesh = new THREE.Mesh(geometry, pickMaterial);
-    mesh.userData.pick = building.umdCode
-      ? { kind: 'building', id: building.umdCode }
-      : residenceIds.has(building.id)
-        ? { kind: 'residence', id: building.id }
-        : { kind: 'map-building', id: building.id };
-    pickMeshes.push(mesh);
+    if (!building.footprint || building.footprint.length < 3) continue;
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const [lng, lat] of building.footprint) {
+      const p = proj.toLocal(lng, lat);
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.z < minZ) minZ = p.z;
+      if (p.z > maxZ) maxZ = p.z;
+    }
+    const maxHeight = geoms.buildingMaxHeights[building.id] ?? building.height ?? 12;
+    pickCandidates.push({
+      box: new THREE.Box3(
+        new THREE.Vector3(minX - HIGHLIGHT_OUTSET, 0, minZ - HIGHLIGHT_OUTSET),
+        new THREE.Vector3(maxX + HIGHLIGHT_OUTSET, maxHeight + HIGHLIGHT_MARGIN, maxZ + HIGHLIGHT_OUTSET),
+      ),
+      pick: building.umdCode
+        ? { kind: 'building', id: building.umdCode }
+        : residenceIds.has(building.id)
+          ? { kind: 'residence', id: building.id }
+          : { kind: 'map-building', id: building.id },
+      building,
+      maxHeight,
+      mesh: undefined,
+    });
   }
   const pickingRaycaster = new THREE.Raycaster();
   const pickPointer = new THREE.Vector2();
+  // Season and easter-egg controllers own the ground and lamp materials, so
+  // retain their existing material contract while upgrading visible surfaces.
+  const groundTexture = makeGroundTexture(9000, renderer.capabilities.getMaxAnisotropy());
+  const surfaceTexture = makeSurfaceTexture(renderer.capabilities.getMaxAnisotropy());
+  const buildingTexture = makeBuildingTexture(renderer.capabilities.getMaxAnisotropy());
+  const groundMat = new THREE.MeshLambertMaterial({ color: 0xafc49b, map: groundTexture });
+  const buildingMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: buildingTexture, roughness: 0.88 });
+  const flatMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: surfaceTexture, roughness: 0.96 });
+  const foliageMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
 
+  const ground = new THREE.Mesh(geoms.ground, groundMat);
+  ground.receiveShadow = true;
+  const buildings = new THREE.Mesh(geoms.buildings, buildingMat);
+  buildings.castShadow = true;
+  // Shallow rooftop and window geometry self-shadows into diagonal acne.
+  buildings.receiveShadow = false;
+  const roads = new THREE.Mesh(geoms.roads, flatMat);
+  roads.receiveShadow = true;
+  const areas = new THREE.Mesh(geoms.areas, flatMat);
+  areas.receiveShadow = true;
   // -- lights -------------------------------------------------------------------
   const hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 1);
   scene.add(hemi);
@@ -273,42 +323,14 @@ export async function createCampusScene(
   scene.add(sun);
   scene.add(sun.target);
 
-  // -- merged campus geometry ------------------------------------------------------
-  const geoms = await buildSceneGeometriesOffThread(data, proj, geometryWorker);
-  addWorldBuildingUV(geoms.buildings);
-  addWorldSurfaceUV(geoms.roads);
-  addWorldSurfaceUV(geoms.areas);
-  // Season and easter-egg controllers own the ground and lamp materials, so
-  // retain their existing material contract while upgrading visible surfaces.
-  const groundTexture = makeGroundTexture(9000, renderer.capabilities.getMaxAnisotropy());
-  const surfaceTexture = makeSurfaceTexture(renderer.capabilities.getMaxAnisotropy());
-  const buildingTexture = makeBuildingTexture(renderer.capabilities.getMaxAnisotropy());
-  const groundMat = new THREE.MeshLambertMaterial({ color: 0xafc49b, map: groundTexture });
-  const buildingMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: buildingTexture, roughness: 0.88 });
-  const flatMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: surfaceTexture, roughness: 0.96 });
-  const foliageMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
-
-  const ground = new THREE.Mesh(geoms.ground, groundMat);
-  ground.receiveShadow = true;
-  const buildings = new THREE.Mesh(geoms.buildings, buildingMat);
-  buildings.castShadow = true;
-  // Shallow rooftop and window geometry self-shadows into diagonal acne.
-  buildings.receiveShadow = false;
-  const roads = new THREE.Mesh(geoms.roads, flatMat);
-  roads.receiveShadow = true;
-  const areas = new THREE.Mesh(geoms.areas, flatMat);
-  areas.receiveShadow = true;
   // One surface per mapped polygon, with subtle world-scale wind ripples.
   const waterNormalMap = createWaterNormalMap();
-  setWaterUVs(geoms.water);
-  const waterMat = new THREE.MeshPhysicalMaterial({
+  const waterMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.38,
-    metalness: 0,
+    roughness: 0.24,
+    metalness: 0.14,
     normalMap: waterNormalMap,
     normalScale: new THREE.Vector2(0.18, 0.18),
-    clearcoat: 0.3,
-    clearcoatRoughness: 0.32,
   });
   const water = new THREE.Mesh(geoms.water, waterMat);
   water.receiveShadow = true;
@@ -664,7 +686,6 @@ export async function createCampusScene(
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.43, metalness: 0.14 }),
       totalCarCount,
     );
-    carBodies.castShadow = true;
     carBodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     for (let i = 0; i < totalCarCount; i++) {
       const onHighway = i >= campusCarCount;
@@ -872,7 +893,7 @@ export async function createCampusScene(
     clearHighlight();
     if (matches.length === 0) return;
     const parts = matches
-      .map((m) => buildingSolidGeometry(m, proj))
+      .map((m) => extrudeBuildingSolid(m, proj, geoms.buildingMaxHeights[m.id] ?? m.height ?? 12))
       .filter((g): g is NonNullable<typeof g> => Boolean(g));
     if (parts.length === 0) return;
     const geom = parts.length === 1 ? parts[0] : mergeAll(parts);
@@ -911,7 +932,9 @@ export async function createCampusScene(
     let geom: THREE.BufferGeometry | null = null;
     if (target.buildingId) {
       const building = data.buildings.find((b) => b.id === target.buildingId);
-      if (building) geom = buildingSolidGeometry(building, proj);
+      if (building) {
+        geom = extrudeBuildingSolid(building, proj, geoms.buildingMaxHeights[building.id] ?? building.height ?? 12);
+      }
     } else if (target.areaIndices && target.areaIndices.length > 0) {
       const parts: THREE.BufferGeometry[] = [];
       for (const idx of target.areaIndices) {
@@ -1008,25 +1031,59 @@ export async function createCampusScene(
   let lightElev = NaN;
   const sunOffset = new THREE.Vector3(1250, 2100, 950);
   let shadowHalfExtent = 1800;
+  let lastShadowX = NaN;
+  let lastShadowZ = NaN;
+  let lastSunOffX = NaN;
+  let lastSunOffY = NaN;
+  let lastSunOffZ = NaN;
+  let shadowDirtyFromMotion = false;
 
-  // Keep the shadow-map pixels concentrated around the current view. A fixed
-  // campus-wide frustum makes close trees and facade shadows look blocky.
-  const updateShadowCoverage = (): void => {
+  // Keep the shadow-map pixels concentrated around the current view while
+  // freezing the 2048x2048 shadow pass during active pan/zoom/fly gestures.
+  const updateShadowCoverage = (moving: boolean): void => {
     const pose = controls.getPose();
-    const halfExtent = Math.min(1800, Math.ceil(Math.max(
-      260,
-      pose.distance * (1.25 + 0.75 * Math.sin(pose.phi)),
-    ) / 16) * 16);
-    if (halfExtent !== shadowHalfExtent) {
-      shadowHalfExtent = halfExtent;
-      sun.shadow.camera.left = -halfExtent;
-      sun.shadow.camera.right = halfExtent;
-      sun.shadow.camera.top = halfExtent;
-      sun.shadow.camera.bottom = -halfExtent;
+    const desiredHalfExtent = Math.min(1800, Math.ceil(Math.max(
+      320,
+      pose.distance * (1.5 + 0.85 * Math.sin(pose.phi)),
+    ) / 32) * 32);
+    const sunChanged = !Number.isFinite(lastSunOffX) ||
+      Math.abs(sunOffset.x - lastSunOffX) > 1e-3 ||
+      Math.abs(sunOffset.y - lastSunOffY) > 1e-3 ||
+      Math.abs(sunOffset.z - lastSunOffZ) > 1e-3;
+    const outOfSafeBounds = !Number.isFinite(lastShadowX) ||
+      Math.max(Math.abs(pose.x - lastShadowX), Math.abs(pose.z - lastShadowZ)) > shadowHalfExtent * 0.38 ||
+      desiredHalfExtent > shadowHalfExtent * 1.45;
+    if (moving && !sunChanged && !outOfSafeBounds) {
+      shadowDirtyFromMotion = true;
+      return;
+    }
+    if (!moving && !sunChanged && !outOfSafeBounds) {
+      if (!shadowDirtyFromMotion) return;
+      if (
+        Math.abs(desiredHalfExtent - shadowHalfExtent) <= shadowHalfExtent * 0.15 &&
+        Math.hypot(pose.x - lastShadowX, pose.z - lastShadowZ) <= shadowHalfExtent * 0.12
+      ) {
+        shadowDirtyFromMotion = false;
+        return;
+      }
+    }
+    if (desiredHalfExtent !== shadowHalfExtent) {
+      shadowHalfExtent = desiredHalfExtent;
+      sun.shadow.camera.left = -desiredHalfExtent;
+      sun.shadow.camera.right = desiredHalfExtent;
+      sun.shadow.camera.top = desiredHalfExtent;
+      sun.shadow.camera.bottom = -desiredHalfExtent;
       sun.shadow.camera.updateProjectionMatrix();
     }
+    lastShadowX = pose.x;
+    lastShadowZ = pose.z;
+    lastSunOffX = sunOffset.x;
+    lastSunOffY = sunOffset.y;
+    lastSunOffZ = sunOffset.z;
     sun.target.position.set(pose.x, 0, pose.z);
     sun.position.copy(sun.target.position).add(sunOffset);
+    shadowDirtyFromMotion = false;
+    renderer.shadowMap.needsUpdate = true;
   };
 
   const sunTargets = (): { az: number; elev: number } => {
@@ -1227,9 +1284,13 @@ export async function createCampusScene(
 
   // -- sizing ---------------------------------------------------------------------------
   let needsRender = true;
+  let viewportW = Math.max(1, container.clientWidth);
+  let viewportH = Math.max(1, container.clientHeight);
   const applySize = (): void => {
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
+    viewportW = w;
+    viewportH = h;
     renderer.setPixelRatio(campusPixelRatio(w, h, window.devicePixelRatio));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
@@ -1297,16 +1358,19 @@ export async function createCampusScene(
   document.addEventListener('scroll', onBrowseScroll, { capture: true, passive: true });
   document.addEventListener('wheel', onBrowseScroll, { capture: true, passive: true });
 
+  let ambientAccum = 0;
+
   const renderFrame = (nowMs: number): void => {
     if (disposed || document.hidden) return;
     rafId = requestAnimationFrame(renderFrame);
-    if (deferAmbientFrame(nowMs, browseUntil, controls.isMoving(), needsRender)) {
+    const preMoving = controls.isMoving();
+    if (deferAmbientFrame(nowMs, browseUntil, preMoving, needsRender)) {
       lastTime = nowMs; // resume animations smoothly, without catching up elapsed motion
       return;
     }
-    // Leave CPU/GPU time for scrolling and the room browser. Allow a small
-    // clock tolerance so 60 Hz screens do not accidentally fall to 30 Hz.
-    if (!needsRender && nowMs - lastTime < campusFrameInterval(controls.isMoving()) - 0.75) return;
+    // Render camera motion at native display refresh (60/90/120 Hz); cap idle
+    // ambient ticks at 30 Hz so cars/sports stay smooth without wasting GPU.
+    if (!preMoving && !needsRender && nowMs - lastTime < campusFrameInterval(false) - 0.75) return;
     const dt = Math.min(0.05, Math.max(0, (nowMs - lastTime) / 1000));
     lastTime = nowMs;
 
@@ -1314,17 +1378,23 @@ export async function createCampusScene(
       controls.applyToCamera();
       needsRender = true;
     }
-    if (updateTimeOfDay(dt)) needsRender = true;
-    // Driving cars: per-frame matrix updates; mark dirty while anything moves.
-    if (updateDrivingCars(dt, nowMs / 1000)) needsRender = true;
-    // Easter eggs: runs after updateTimeOfDay so 2AM dimming post-multiplies
-    // the freshly-written lamp/window values.
-    if (easterEggs.update(dt)) needsRender = true;
-    if (sports.update(dt)) needsRender = true;
-    // Flicker last: it reads the FINAL shared-lamp values as its baseline, so
-    // the bad ballasts dim with everything else at 2AM instead of blazing on.
-    if (updateLampFlicker(nowMs / 1000, easterEggs.getStillness())) needsRender = true;
-    if (seasons.update(dt)) needsRender = true;
+    const moving = controls.isMoving();
+    ambientAccum += dt;
+    if (!moving || ambientAccum >= 1 / 30) {
+      const ambientDt = ambientAccum;
+      ambientAccum = 0;
+      if (updateTimeOfDay(ambientDt)) needsRender = true;
+      // Driving cars: per-frame matrix updates; mark dirty while anything moves.
+      if (updateDrivingCars(ambientDt, nowMs / 1000)) needsRender = true;
+      // Easter eggs: runs after updateTimeOfDay so 2AM dimming post-multiplies
+      // the freshly-written lamp/window values.
+      if (easterEggs.update(ambientDt)) needsRender = true;
+      if (sports.update(ambientDt)) needsRender = true;
+      // Flicker last: it reads the FINAL shared-lamp values as its baseline, so
+      // the bad ballasts dim with everything else at 2AM instead of blazing on.
+      if (updateLampFlicker(nowMs / 1000, easterEggs.getStillness())) needsRender = true;
+      if (seasons.update(ambientDt)) needsRender = true;
+    }
 
     if (pulse.active) {
       const elapsed = nowMs - pulse.startMs;
@@ -1350,9 +1420,14 @@ export async function createCampusScene(
     }
 
     if (needsRender) {
-      updateShadowCoverage();
+      updateShadowCoverage(moving);
       renderer.render(scene, camera);
       needsRender = false;
+    } else if (shadowDirtyFromMotion && !moving) {
+      updateShadowCoverage(false);
+      if (renderer.shadowMap.needsUpdate) {
+        renderer.render(scene, camera);
+      }
     }
   };
 
@@ -1382,7 +1457,7 @@ export async function createCampusScene(
     const forward = ndcY * distance * tanHalfFov / denominator;
     const depth = distance + forward * Math.sin(phi);
     const ndcX = 2 * THREE.MathUtils.clamp(screenX, 0.05, 0.95) - 1;
-    const right = ndcX * depth * tanHalfFov * container.clientWidth / Math.max(1, container.clientHeight);
+    const right = ndcX * depth * tanHalfFov * viewportW / viewportH;
     return {
       x: point.x - Math.sin(theta) * forward - Math.cos(theta) * right,
       z: point.z + Math.cos(theta) * forward - Math.sin(theta) * right,
@@ -1432,6 +1507,14 @@ export async function createCampusScene(
       return controls.getPose();
     },
 
+    getPoseVersion(): number {
+      return controls.getPoseVersion();
+    },
+
+    isMoving(): boolean {
+      return controls.isMoving();
+    },
+
     zoomBy(factor, anchor): void {
       if (!Number.isFinite(factor) || factor <= 0) return;
       if (!anchor) {
@@ -1444,7 +1527,7 @@ export async function createCampusScene(
       const centered = targetForScreenAnchor(
         point, distance, goal.phi, goal.theta, anchor.screenX, anchor.screenY,
       );
-      controls.flyTo({ ...centered, distance }, 400);
+      controls.flyTo({ ...centered, distance }, 260);
     },
 
     flyTo(t): void {
@@ -1485,8 +1568,8 @@ export async function createCampusScene(
       scratchView.set(p.x, 0, p.z).applyMatrix4(camera.matrixWorldInverse);
       const inFront = scratchView.z < -0.1;
       scratchNdc.set(p.x, 0, p.z).project(camera);
-      const w = container.clientWidth;
-      const h = container.clientHeight;
+      const w = viewportW;
+      const h = viewportH;
       const x = ((scratchNdc.x + 1) / 2) * w;
       const y = ((1 - scratchNdc.y) / 2) * h;
       const visible =
@@ -1516,8 +1599,24 @@ export async function createCampusScene(
       );
       camera.updateMatrixWorld();
       pickingRaycaster.setFromCamera(pickPointer, camera);
-      const hit = pickingRaycaster.intersectObjects(pickMeshes, false)[0];
-      return (hit?.object.userData.pick as { kind: 'building' | 'residence' | 'map-building'; id: string } | undefined) ?? null;
+      const hitMeshes: THREE.Mesh[] = [];
+      for (const candidate of pickCandidates) {
+        if (!pickingRaycaster.ray.intersectsBox(candidate.box)) continue;
+        if (candidate.mesh === undefined) {
+          const geometry = extrudeBuildingSolid(candidate.building, proj, candidate.maxHeight);
+          if (geometry) {
+            const mesh = new THREE.Mesh(geometry, pickMaterial);
+            mesh.userData.pick = candidate.pick;
+            candidate.mesh = mesh;
+          } else {
+            candidate.mesh = null;
+          }
+        }
+        if (candidate.mesh) hitMeshes.push(candidate.mesh);
+      }
+      if (hitMeshes.length === 0) return null;
+      const hit = pickingRaycaster.intersectObjects(hitMeshes, false)[0];
+      return (hit?.object.userData.pick as PickTag | undefined) ?? null;
     },
 
     onFrame(cb: () => void): () => void {
@@ -1585,7 +1684,7 @@ export async function createCampusScene(
           else material.dispose();
         }
       });
-      for (const mesh of pickMeshes) mesh.geometry.dispose();
+      for (const candidate of pickCandidates) candidate.mesh?.geometry.dispose();
       pickMaterial.dispose();
       lampPoolTexture.dispose(); // canvas texture — not covered by material.dispose()
       groundTexture.dispose();

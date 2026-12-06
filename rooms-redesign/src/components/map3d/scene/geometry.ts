@@ -21,11 +21,13 @@ import {
   extrudeWithHoles,
   hash01,
   mergeAll,
-  outsetRing,
   ringToShapePoints,
   scaleAbout,
   withColor,
 } from './geom-utils';
+import { extrudeBuildingSolid } from './building-solid';
+import { COLORS } from './colors';
+export { COLORS } from './colors';
 import {
   LANDMARK_MODULES,
   landmarkPresetParts,
@@ -76,6 +78,9 @@ export interface CampusGeometries {
   /** Merged low-poly parked cars in the parking lots (see cars.ts) —
    * vertex-colored body+cabin boxes; one mesh in scene.ts, castShadow. */
   parkedCars: THREE.BufferGeometry;
+  /** Precomputed building apex heights (m) keyed by building id so scene.ts
+   * can build highlights/pick meshes without importing landmark builders. */
+  buildingMaxHeights: Record<string, number>;
 }
 
 const GROUND_SIZE = 9000; // meters, centered on campus — far beyond bbox
@@ -92,22 +97,6 @@ const CONTACT_SHADOW_Y = 0.18; // above parking (.16), below paths (.20)
 const ROAD_Y: Record<RoadKind, number> = { path: 0.2, service: 0.3, road: 0.4 };
 const MIN_ROAD_WIDTH = 2.4; // meters — keeps paths legible from 2km out
 const MIN_WATERWAY_WIDTH = 2; // meters — legibility floor for ditches/drains
-
-// Phase 3 de-beige pass: clearly separated hues, still warm + low saturation.
-export const COLORS = {
-  building: new THREE.Color(0xf8f4ea), // bright warm off-white (per-building hue+lightness jitter)
-  road: new THREE.Color(0x9d9c96), // cooler grays, less tan
-  service: new THREE.Color(0xb1b0a8),
-  path: new THREE.Color(0xbdbcb5), // concrete walks; quieter against the lawns
-  grass: new THREE.Color(0x79ad6b), // Maryland lawn green
-  water: new THREE.Color(0x527873), // muted green-blue for inland water
-  fountain: new THREE.Color(0x729c9b), // shallow stone-lined basin
-  pool: new THREE.Color(0x659faf), // brighter managed swimming pools
-  parking: new THREE.Color(0x84837b), // neutral dark gray
-  sport: new THREE.Color(0x689553), // deeper green than grass
-  tree: new THREE.Color(0x567b4f),
-  treeTop: new THREE.Color(0x78a567),
-};
 
 // NOTE: hash01, signedArea, ringToShapePoints, withColor, mergeAll,
 // extrudeFootprint, centroidOf, scaleAbout, bboxOf, and outsetRing now live
@@ -462,25 +451,11 @@ function buildBuildings(data: CampusData, proj: Projection): THREE.BufferGeometr
  * un-jittered shell could end up SHORTER than the actual building) and the
  * landmark roof/spire/setback apex for landmarks.
  */
-const HIGHLIGHT_OUTSET = 0.5; // meters outward from every wall
-const HIGHLIGHT_MARGIN = 1.0; // extra meters above the tallest part
-
 export function buildingSolidGeometry(
   b: CampusBuilding,
   proj: Projection,
 ): THREE.BufferGeometry | null {
-  if (!b.footprint || b.footprint.length < 3) return null;
-  const pts = ringToShapePoints(b.footprint, proj);
-  if (pts.length < 3) return null;
-  const shell = outsetRing(pts, HIGHLIGHT_OUTSET);
-  const depth = buildingMaxHeight(b) + HIGHLIGHT_MARGIN;
-  // Courtyards stay punched out, but each hole is INSET by the same 0.5m
-  // (negative outset shrinks it) so the shell still clears the courtyard-
-  // facing facade instead of z-fighting it.
-  const holes = holeShapePoints(b, proj).map((h) => outsetRing(h, -HIGHLIGHT_OUTSET));
-  return holes.length > 0
-    ? extrudeWithHoles(shell, holes, depth)
-    : extrudeFootprint(shell, depth);
+  return extrudeBuildingSolid(b, proj, buildingMaxHeight(b));
 }
 
 // ---------------------------------------------------------------------------
@@ -1528,6 +1503,10 @@ export function buildSceneGeometries(data: CampusData, proj: Projection): Campus
   const ground = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE);
   ground.rotateX(-Math.PI / 2);
   const lamps = buildLamps(data, proj);
+  const buildingMaxHeights: Record<string, number> = {};
+  for (const b of data.buildings) {
+    buildingMaxHeights[b.id] = buildingMaxHeight(b);
+  }
   return {
     ground,
     buildings: buildBuildings(data, proj),
@@ -1547,6 +1526,7 @@ export function buildSceneGeometries(data: CampusData, proj: Projection): Campus
     dayWindows: buildWindows(data, proj, true),
     shrubs: buildShrubs(data, proj, lamps.points),
     parkedCars: buildParkedCars(data, proj),
+    buildingMaxHeights,
   };
 }
 

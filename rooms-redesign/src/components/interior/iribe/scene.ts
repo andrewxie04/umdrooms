@@ -30,7 +30,7 @@ import { insideLift, liftLanding, nearbyLift, liftDoorwayOccupied, type LiftCar 
 export interface LiftUIState {floor:FloorId;car:LiftCar;inside:boolean;doorway:boolean;phase:LiftPhase;destination:FloorId|null;riding:boolean;}
 
 export function createIribeScene(host:HTMLDivElement,onLocation:(x:number,z:number,floor:FloorId)=>void,onSurroundings?:(status:'ready'|'unavailable')=>void,onStartup?:(progress:number|null)=>void,onStartupError?:(message:string)=>void,onLift?:(state:LiftUIState|null)=>void) {
- const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+ const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
  renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.95;
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;
  renderer.domElement.tabIndex=0;renderer.domElement.style.cssText='width:100%;height:100%;display:block;touch-action:none;outline:none';renderer.domElement.setAttribute('aria-label','Iribe interior. Drag to look; W A S D or arrow keys to walk.');host.append(renderer.domElement);
@@ -46,30 +46,32 @@ export function createIribeScene(host:HTMLDivElement,onLocation:(x:number,z:numb
  const sun=new THREE.DirectionalLight(0xfff5e7,1.75);sun.position.set(50,75,-35);sun.castShadow=true;
  Object.assign(sun.shadow.camera,{left:-65,right:65,top:65,bottom:-65,near:1,far:180});sun.shadow.camera.updateProjectionMatrix();
  sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.00008;sun.shadow.normalBias=.035;scene.add(sun);
+ const groundOnlyLights:THREE.RectAreaLight[]=[];
+ const atriumLights:THREE.RectAreaLight[]=[];
  // Two broad sources approximate the combined pendant/downlight illumination.
  // Warm fill adds softness; exact fixture output is not publicly documented.
  for(const [x,z] of [[270,335],[340,335]]){
   const p=groundGuidePlan(x,z),light=new THREE.RectAreaLight(0xffefe2,.85,8,9);
-  light.position.set(p[0],6.05,p[1]);light.lookAt(p[0],0,p[1]);scene.add(light);
+  light.position.set(p[0],6.05,p[1]);light.lookAt(p[0],0,p[1]);scene.add(light);atriumLights.push(light);
  }
  // A broad upward fill approximates reflected floor light on the photographed
  // pale ceiling. It avoids adding a shadow pass for every pendant fixture.
  const bouncePoint=groundGuidePlan(299,346),ceilingBounce=new THREE.RectAreaLight(0xf5ede1,.9,16,15);
- ceilingBounce.position.set(bouncePoint[0],.25,bouncePoint[1]);ceilingBounce.lookAt(bouncePoint[0],6.25,bouncePoint[1]);scene.add(ceilingBounce);
+ ceilingBounce.position.set(bouncePoint[0],.25,bouncePoint[1]);ceilingBounce.lookAt(bouncePoint[0],6.25,bouncePoint[1]);scene.add(ceilingBounce);atriumLights.push(ceilingBounce);
  // The HDR stair photograph shows a bright white guard against the black
  // exposed ceiling. Aggregate the suspended fixtures over the actual atrium
  // into soft sources; their output remains estimated. Neither casts shadows.
  const atriumFill=new THREE.RectAreaLight(0xfff3e7,1.4,11,12);
  atriumFill.position.set(ATRIUM_CENTER[0],10.25,ATRIUM_CENTER[1]);
- atriumFill.lookAt(ATRIUM_CENTER[0],0,ATRIUM_CENTER[1]);scene.add(atriumFill);
+ atriumFill.lookAt(ATRIUM_CENTER[0],0,ATRIUM_CENTER[1]);scene.add(atriumFill);atriumLights.push(atriumFill);
  const atriumBounce=new THREE.RectAreaLight(0xf4eee5,.55,10,11);
  atriumBounce.position.set(ATRIUM_CENTER[0],.3,ATRIUM_CENTER[1]);
- atriumBounce.lookAt(ATRIUM_CENTER[0],9,ATRIUM_CENTER[1]);scene.add(atriumBounce);
+ atriumBounce.lookAt(ATRIUM_CENTER[0],9,ATRIUM_CENTER[1]);scene.add(atriumBounce);atriumLights.push(atriumBounce);
  // Aggregate the auditorium's photographed ceiling fixtures into two broad
  // sources. Fixture wattage is unknown; no additional shadow passes are used.
  for(const [x,height] of [[1318,9.4],[1438,9.4]]){
   const p=antonovWayfinding(x,274),light=new THREE.RectAreaLight(0xffe8cf,1.5,18,6);
-  light.position.set(p[0],height,p[1]);light.lookAt(p[0],0,p[1]);scene.add(light);
+  light.position.set(p[0],height,p[1]);light.lookAt(p[0],0,p[1]);scene.add(light);groundOnlyLights.push(light);
  }
  // Gannon has no published fixture schedule; one broad source over its
  // estimated downlight grid, plus a weak upward bounce, stand in for the room lighting. It sits just
@@ -80,11 +82,11 @@ export function createIribeScene(host:HTMLDivElement,onLocation:(x:number,z:numb
   let soffit=Infinity;for(const x of [354,375,397])for(const y of [112,152,192])soffit=Math.min(soffit,gannonCeilingHeight(groundGuidePlan(x,y)));
   const light=new THREE.RectAreaLight(0xfff1e0,2.2,width,depth);
   light.rotation.order='YXZ';light.rotation.set(-Math.PI/2,Math.atan2(-uz,ux),0);
-  light.position.set(centre[0],soffit-.08,centre[1]);scene.add(light);
+  light.position.set(centre[0],soffit-.08,centre[1]);scene.add(light);groundOnlyLights.push(light);
   // Floor/desk bounce onto the soffit, as for the lobby ceiling.
   const bounce=new THREE.RectAreaLight(0xf3e6d6,.7,width,depth);
   bounce.rotation.order='YXZ';bounce.rotation.set(Math.PI/2,Math.atan2(-uz,ux),0);
-  bounce.position.set(centre[0],.35,centre[1]);scene.add(bounce);
+  bounce.position.set(centre[0],.35,centre[1]);scene.add(bounce);groundOnlyLights.push(bounce);
  }
  // Northwest service wing: one broad source just under its estimated dropped
  // ceiling, aligned with the wing's walls. Output is illustrative.
@@ -93,13 +95,13 @@ export function createIribeScene(host:HTMLDivElement,onLocation:(x:number,z:numb
   const ux=along[0]-corner[0],uz=along[1]-corner[1];
   const light=new THREE.RectAreaLight(0xfff4e6,2.4,Math.hypot(ux,uz)*1.05,17);
   light.rotation.order='YXZ';light.rotation.set(-Math.PI/2,Math.atan2(-uz,ux),0);
-  light.position.set(centre[0],GROUND_WEST_WING_CEILING_HEIGHT-.06,centre[1]);scene.add(light);
+  light.position.set(centre[0],GROUND_WEST_WING_CEILING_HEIGHT-.06,centre[1]);scene.add(light);groundOnlyLights.push(light);
  }
  const models=new Map<FloorId,InteriorModel>();
  const atrium = ATRIUM_CENTER;
  const entranceYaw = Math.atan2(ENTRY[0]-atrium[0],ENTRY[1]-atrium[1]);
  let activeFloor:FloorId='G';
- const showFloor=(f:FloorId)=>{activeFloor=f;const index=FLOOR_ORDER.indexOf(f);models.forEach((m,id)=>{m.setDetailsVisible(Math.abs(FLOOR_ORDER.indexOf(id)-index)<=1);});renderer.shadowMap.needsUpdate=true;};showFloor('G');
+ const showFloor=(f:FloorId)=>{activeFloor=f;const index=FLOOR_ORDER.indexOf(f);models.forEach((m,id)=>{m.setDetailsVisible(Math.abs(FLOOR_ORDER.indexOf(id)-index)<=1);});const showAtrium=f==='G'||f==='1'||f==='2';for(const light of groundOnlyLights)light.visible=f==='G';for(const light of atriumLights)light.visible=showAtrium;renderer.shadowMap.needsUpdate=true;};showFloor('G');
  // Floors not needed for the first view are built after the interior opens;
  // anything that needs one sooner (walking onto it, the floor picker, a lift
  // ride, a room shortcut) builds it on the spot.
@@ -147,8 +149,17 @@ export function createIribeScene(host:HTMLDivElement,onLocation:(x:number,z:numb
  void (async()=>{
   await yieldToBrowser();
   if(disposed)return;
+  const daylightPromise=loadDaylight(renderer,contextAbort.signal);
+  RectAreaLightUniformsLib.init();
+  // Ground and Level 1 (seen through the atrium) build concurrently with the sky HDR.
+  const firstFloors:FloorId[]=['G','1'];
+  for(let i=0;i<firstFloors.length;i++){
+   if(disposed)return;
+   ensureFloor(firstFloors[i]);
+   onStartup?.((i+1)/firstFloors.length);await yieldToBrowser();
+  }
   try{
-   daylight=await loadDaylight(renderer,contextAbort.signal);
+   daylight=await daylightPromise;
    if(disposed){daylight.dispose();daylight=undefined;return;}
    scene.background=daylight.background;scene.backgroundIntensity=.85;
    scene.backgroundRotation.y=daylight.rotation;scene.environmentRotation.y=daylight.rotation;
@@ -159,14 +170,6 @@ export function createIribeScene(host:HTMLDivElement,onLocation:(x:number,z:numb
    const environment=new RoomEnvironment(),pmrem=new THREE.PMREMGenerator(renderer);
    try{environmentTarget=pmrem.fromScene(environment,.04);scene.environment=environmentTarget.texture;}
    finally{environment.dispose();pmrem.dispose();}
-  }
-  RectAreaLightUniformsLib.init();await yieldToBrowser();
-  // Ground and Level 1 (seen through the atrium) before the first view.
-  const firstFloors:FloorId[]=['G','1'];
-  for(let i=0;i<firstFloors.length;i++){
-   if(disposed)return;
-   ensureFloor(firstFloors[i]);
-   onStartup?.((i+1)/firstFloors.length);await yieldToBrowser();
   }
   if(disposed)return;
   showFloor('G');await renderer.compileAsync(scene,camera);

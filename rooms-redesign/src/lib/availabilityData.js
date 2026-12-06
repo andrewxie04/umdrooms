@@ -9,9 +9,6 @@ const DEFAULT_BUILDING_FETCH_CONCURRENCY = 24;
 const LEGACY_BUILDING_FETCH_CONCURRENCY = 12;
 // Set once a deployment answers GET with 405 (it predates cacheable GETs).
 let getUnsupported = false;
-// The first GET doubles as a probe; concurrent requests wait for its answer
-// instead of each discovering a 405 on an older deployment.
-let getProbe = null;
 const BUILDING_FETCH_TIMEOUT_MS = 25000;
 
 export function getDateKey(date) {
@@ -114,17 +111,13 @@ async function fetchBuildingAvailability(building, dateKey, signal, fresh = fals
 
   try {
     let response = null;
-    if (getProbe) await getProbe.catch(() => undefined);
     if (!getUnsupported) {
       // A GET is shared through the CDN and the browser cache.
       const query = new URLSearchParams({ date: dateKey, code: String(building.code || '') });
       // A forced refresh must not get a cached copy: a per-minute token is part
       // of the CDN cache key, and the browser cache is skipped.
       if (fresh) query.set('fresh', String(Math.floor(Date.now() / 60000)));
-      const request = fetch(`${FUNCTION_ENDPOINT}?${query}`, { signal: controller.signal, ...(fresh ? { cache: 'no-store' } : {}) });
-      const probing = !getProbe;
-      if (probing) getProbe = request.then((r) => { if (r.status === 405) getUnsupported = true; });
-      response = await request;
+      response = await fetch(`${FUNCTION_ENDPOINT}?${query}`, { signal: controller.signal, ...(fresh ? { cache: 'no-store' } : {}) });
       if (response.status === 405) {
         getUnsupported = true;
         response = null;

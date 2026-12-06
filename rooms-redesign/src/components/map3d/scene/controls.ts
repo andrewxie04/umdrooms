@@ -35,7 +35,7 @@ export interface MapControlsOptions {
   panBound: number;
 }
 
-const DAMPING = 9; // 1/s exponential approach toward the goal pose
+const DAMPING = 14; // 1/s exponential approach toward the goal pose
 const EPS_PAN = 0.05;
 const EPS_DISTANCE = 0.05;
 const EPS_ANGLE = 1e-4;
@@ -50,8 +50,8 @@ const TWIST_THRESHOLD = THREE.MathUtils.degToRad(5);
 const MAX_TWIST_STEP = Math.PI / 4; // reject pointer swaps / crossings
 const MIN_EFFECTIVE_PHI = 0.02; // avoids a degenerate straight-down lookAt
 
-function easeInOutCubic(t: number): number {
-  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+function easeInOutQuart(t: number): number {
+  return t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2;
 }
 
 interface PinchMetrics {
@@ -74,12 +74,32 @@ export class MapControls {
   private twistPending = 0;
   private twisting = false;
   private raycaster = new THREE.Raycaster();
+  private scratchNdc = new THREE.Vector2();
+  private scratchGroundA = new THREE.Vector3();
+  private scratchGroundB = new THREE.Vector3();
+  private cachedRect: { left: number; top: number; width: number; height: number } | null = null;
+  private rectDirty = true;
+  private resizeObserver: ResizeObserver | null = null;
+  private onWindowResize = (): void => {
+    this.rectDirty = true;
+  };
+  private poseVersion = 0;
   private disposed = false;
 
   constructor(camera: THREE.PerspectiveCamera, dom: HTMLElement, opts: MapControlsOptions) {
     this.camera = camera;
     this.dom = dom;
     this.opts = opts;
+
+    if (typeof ResizeObserver !== 'undefined' && typeof Element !== 'undefined' && dom instanceof Element) {
+      this.resizeObserver = new ResizeObserver(() => {
+        this.rectDirty = true;
+      });
+      this.resizeObserver.observe(dom);
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', this.onWindowResize);
+    }
 
     this.dom.addEventListener('pointerdown', this.handlePointerDown);
     this.dom.addEventListener('pointermove', this.handlePointerMove);
@@ -102,6 +122,12 @@ export class MapControls {
     next.phi = this.clampPhi(next.phi);
     this.cur = { ...next };
     this.goal = { ...next };
+    this.poseVersion++;
+  }
+
+  /** Allocation-free counter incremented whenever the camera pose changes. */
+  getPoseVersion(): number {
+    return this.poseVersion;
   }
 
   /** QA/telemetry snapshot of the current (post-damping) pose. */
@@ -158,7 +184,7 @@ export class MapControls {
    * pending goal, so taps during the animation accumulate predictably. */
   zoomBy(factor: number): void {
     if (!Number.isFinite(factor) || factor <= 0) return;
-    this.flyTo({ distance: this.zoomDistance(factor) }, 400);
+    this.flyTo({ distance: this.zoomDistance(factor) }, 260);
   }
 
   /** Keep a button zoom moving in the direction the user tapped even if a
@@ -178,25 +204,27 @@ export class MapControls {
     if (this.tween) {
       this.tween.t += dt;
       const p = Math.min(1, this.tween.t / this.tween.dur);
-      const e = easeInOutCubic(p);
+      const e = easeInOutQuart(p);
       const { from, to } = this.tween;
       this.cur.x = THREE.MathUtils.lerp(from.x, to.x, e);
       this.cur.z = THREE.MathUtils.lerp(from.z, to.z, e);
-      this.cur.distance = THREE.MathUtils.lerp(from.distance, to.distance, e);
+      this.cur.distance = from.distance * Math.pow(to.distance / from.distance, e);
       this.cur.theta = THREE.MathUtils.lerp(from.theta, to.theta, e);
       this.cur.phi = THREE.MathUtils.lerp(from.phi, to.phi, e);
       if (p >= 1) {
         this.cur = { ...to };
         this.tween = null;
       }
+      this.poseVersion++;
       return true;
     }
     const t = 1 - Math.exp(-dt * DAMPING);
     let moving = this.approach('x', t, EPS_PAN);
     moving = this.approach('z', t, EPS_PAN) || moving;
-    moving = this.approach('distance', t, EPS_DISTANCE) || moving;
+    moving = this.approachDistance(t) || moving;
     moving = this.approach('theta', t, EPS_ANGLE) || moving;
     moving = this.approach('phi', t, EPS_ANGLE) || moving;
+    if (moving) this.poseVersion++;
     return moving;
   }
 
@@ -225,6 +253,11 @@ export class MapControls {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('resize', this.onWindowResize);
+    }
     this.dom.removeEventListener('pointerdown', this.handlePointerDown);
     this.dom.removeEventListener('pointermove', this.handlePointerMove);
     this.dom.removeEventListener('pointerup', this.handlePointerUp);
@@ -248,6 +281,17 @@ export class MapControls {
     return true;
   }
 
+  private approachDistance(t: number): boolean {
+    const delta = this.goal.distance - this.cur.distance;
+    if (Math.abs(delta) < EPS_DISTANCE) {
+      const changed = this.cur.distance !== this.goal.distance;
+      this.cur.distance = this.goal.distance;
+      return changed;
+    }
+    this.cur.distance = this.cur.distance * Math.pow(this.goal.distance / this.cur.distance, t);
+    return true;
+  }
+
   private clampDistance(d: number): number {
     return THREE.MathUtils.clamp(d, this.opts.minDistance, this.opts.maxDistance);
   }
@@ -268,8 +312,8 @@ export class MapControls {
    * was only valid top-down and felt broken at high pitch.)
    */
   private panTo(prevClientX: number, prevClientY: number, clientX: number, clientY: number): void {
-    const before = this.groundPoint(prevClientX, prevClientY);
-    const after = this.groundPoint(clientX, clientY);
+    const before = this.groundPoint(prevClientX, prevClientY, this.scratchGroundA);
+    const after = this.groundPoint(clientX, clientY, this.scratchGroundB);
     if (!before || !after) return;
     this.goal.x = this.clampPan(this.goal.x - (after.x - before.x));
     this.goal.z = this.clampPan(this.goal.z - (after.z - before.z));
@@ -282,7 +326,7 @@ export class MapControls {
     // compounds anchor drift into a visible wobble.
     const distance = this.clampDistance(rawDistance);
     const ratio = distance / this.goal.distance;
-    const ground = this.groundPoint(clientX, clientY);
+    const ground = this.groundPoint(clientX, clientY, this.scratchGroundA);
     if (ground) {
       this.goal.x = this.clampPan(this.goal.x + (ground.x - this.goal.x) * (1 - ratio));
       this.goal.z = this.clampPan(this.goal.z + (ground.z - this.goal.z) * (1 - ratio));
@@ -290,20 +334,30 @@ export class MapControls {
     this.goal.distance = distance;
   }
 
+  private getRect(): { left: number; top: number; width: number; height: number } | null {
+    if (this.rectDirty || !this.cachedRect) {
+      const r = this.dom.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return null;
+      this.cachedRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+      this.rectDirty = false;
+    }
+    return this.cachedRect;
+  }
+
   /** Raycasts a client point onto the ground plane y=0; null if it misses. */
-  private groundPoint(clientX: number, clientY: number): THREE.Vector3 | null {
-    const rect = this.dom.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return null;
-    const ndc = new THREE.Vector2(
+  private groundPoint(clientX: number, clientY: number, out: THREE.Vector3): THREE.Vector3 | null {
+    const rect = this.getRect();
+    if (!rect) return null;
+    this.scratchNdc.set(
       ((clientX - rect.left) / rect.width) * 2 - 1,
       -(((clientY - rect.top) / rect.height) * 2 - 1),
     );
-    this.raycaster.setFromCamera(ndc, this.camera);
+    this.raycaster.setFromCamera(this.scratchNdc, this.camera);
     const { origin, direction } = this.raycaster.ray;
     if (direction.y >= -1e-6) return null;
     const t = -origin.y / direction.y;
     if (t <= 0 || t > 20000) return null;
-    return origin.clone().addScaledVector(direction, t);
+    return out.copy(origin).addScaledVector(direction, t);
   }
 
   private computePinch(): PinchMetrics | null {
@@ -329,6 +383,7 @@ export class MapControls {
 
   private handlePointerDown = (e: PointerEvent): void => {
     if (this.disposed) return;
+    this.rectDirty = true;
     this.cancelTween(); // user input cancels any flyTo
     if (this.pointers.size === 0) this.goal = { ...this.cur };
     try {
@@ -420,7 +475,8 @@ export class MapControls {
     if (e.deltaMode === 1) dy *= 16; // lines -> px
     else if (e.deltaMode === 2) dy *= 120; // pages -> px
     dy = THREE.MathUtils.clamp(dy, -MAX_WHEEL_DELTA, MAX_WHEEL_DELTA);
-    this.zoomTo(this.goal.distance * Math.exp(dy * WHEEL_SPEED), e.clientX, e.clientY);
+    const speed = e.ctrlKey ? WHEEL_SPEED * 2.6 : WHEEL_SPEED;
+    this.zoomTo(this.goal.distance * Math.exp(dy * speed), e.clientX, e.clientY);
   };
 
   private handleContextMenu = (e: MouseEvent): void => {

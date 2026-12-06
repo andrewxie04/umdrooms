@@ -29,7 +29,7 @@
 // than grass) instead of flattening the campus to a single hue.
 
 import * as THREE from 'three';
-import { COLORS } from './geometry';
+import { COLORS } from './colors';
 
 /** A point in the year and the palette the campus wears there. */
 interface SeasonKey {
@@ -188,18 +188,30 @@ export function createSeasons(deps: SeasonsDeps): SeasonsHandle {
     if (treeAttr && treeBase) {
       const arr = treeAttr.array as Float32Array;
       const seeds = seedAttr?.array as Float32Array | undefined;
+      let lastSeed = NaN;
+      let tintedR = cur.tree.r;
+      let tintedG = cur.tree.g;
+      let tintedB = cur.tree.b;
       for (let v = 0, i = 0; i < arr.length; i += 3, v++) {
         // Trunks and evergreen foliage use a negative seed and keep their
         // material through the year; only deciduous canopies change color.
         if (seeds && seeds[v] < 0) continue;
         // Per-tree hue shift so autumn is a mix, not one flat orange.
-        scratch.copy(cur.tree);
-        if (seeds && cur.spread > 0) {
-          scratch.offsetHSL((seeds[v] - 0.5) * cur.spread, 0, (seeds[v] - 0.5) * 0.05);
+        // Consecutive vertices of a tree share the same seed; cache the HSL shift.
+        const seed = seeds ? seeds[v] : 0;
+        if (seed !== lastSeed) {
+          lastSeed = seed;
+          scratch.copy(cur.tree);
+          if (seeds && cur.spread > 0) {
+            scratch.offsetHSL((seed - 0.5) * cur.spread, 0, (seed - 0.5) * 0.05);
+          }
+          tintedR = scratch.r;
+          tintedG = scratch.g;
+          tintedB = scratch.b;
         }
-        arr[i] = treeBase[i] + (scratch.r - treeBase[i]) * cur.treeMix;
-        arr[i + 1] = treeBase[i + 1] + (scratch.g - treeBase[i + 1]) * cur.treeMix;
-        arr[i + 2] = treeBase[i + 2] + (scratch.b - treeBase[i + 2]) * cur.treeMix;
+        arr[i] = treeBase[i] + (tintedR - treeBase[i]) * cur.treeMix;
+        arr[i + 1] = treeBase[i + 1] + (tintedG - treeBase[i + 1]) * cur.treeMix;
+        arr[i + 2] = treeBase[i + 2] + (tintedB - treeBase[i + 2]) * cur.treeMix;
       }
       treeAttr.needsUpdate = true;
     }

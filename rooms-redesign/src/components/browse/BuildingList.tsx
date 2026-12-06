@@ -3,7 +3,7 @@
 // favorite stars with a pinned favorites section, and skeleton rows while the
 // initial data load is in flight.
 
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Building2, CarFront, ChevronRight, House, RefreshCw, Star, UtensilsCrossed } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useCampusStore } from '@/lib/store';
@@ -30,7 +30,7 @@ import {
 
 const SKELETON_ROWS = 9;
 
-function BuildingRow({
+const BuildingRow = memo(function BuildingRow({
   building,
   isFavorite,
   roomCountLabel,
@@ -49,7 +49,7 @@ function BuildingRow({
   const counts = match ? { free: Number(match[1]), total: Number(match[2]) } : null;
   return (
     <div
-      className="group relative flex w-full items-center gap-3 border-b border-border/60 px-3 py-3.5 text-left transition-colors hover:bg-muted/60"
+      className="rooms-list-row group relative flex w-full items-center gap-3 border-b border-border/60 px-3 py-3.5 text-left transition-colors hover:bg-muted/60"
     >
       <button
         type="button"
@@ -95,7 +95,7 @@ function BuildingRow({
       <ChevronRight className="pointer-events-none size-3.5 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-muted-foreground" aria-hidden />
     </div>
   );
-}
+});
 
 export function BuildingList() {
   const isLandscapeSidePanel = useMediaQuery(LANDSCAPE_SIDE_QUERY);
@@ -114,7 +114,8 @@ export function BuildingList() {
   const retryLibCal = useCampusStore((s) => s.retryLibCal);
   const dayFetchStatus = useCampusStore((s) => s.dayFetch.status);
 
-  const normalizedQuery = normalizeSearchText(searchQuery);
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const normalizedQuery = normalizeSearchText(deferredSearchQuery);
   const searching = normalizedQuery.length > 0;
   const matchingPlaces = useMemo(() => {
     if (!normalizedQuery) return [];
@@ -151,8 +152,10 @@ export function BuildingList() {
     [viewMode, nowTick]
   );
 
+  const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
+
   const { favoriteBuildings, otherBuildings } = useMemo(() => {
-    const normalized = normalizeSearchText(searchQuery);
+    const normalized = normalizedQuery;
 
     const filtered = normalized
       ? buildings.filter((b) => {
@@ -178,21 +181,21 @@ export function BuildingList() {
     const favs: BuildingEntry[] = [];
     const rest: BuildingEntry[] = [];
     for (const building of sorted) {
-      if (favorites.includes(buildingFavKey(building.code))) favs.push(building);
+      if (favoriteSet.has(buildingFavKey(building.code))) favs.push(building);
       else rest.push(building);
     }
     return { favoriteBuildings: favs, otherBuildings: rest };
-  }, [buildings, searchQuery, activeDateKey, viewMode, favorites]);
+  }, [buildings, normalizedQuery, activeDateKey, viewMode, favoriteSet]);
 
-  function openBuilding(building: BuildingEntry) {
+  const openBuilding = useCallback((building: BuildingEntry) => {
     playSelectionHaptic();
     select({ kind: 'building', id: building.code });
-  }
+  }, [select]);
 
-  function onToggleFavorite(code: string) {
+  const onToggleFavorite = useCallback((code: string) => {
     playToggleHaptic();
     toggleFavorite(buildingFavKey(code));
-  }
+  }, [toggleFavorite]);
 
   function countLabel(building: BuildingEntry): string {
     // The classroom inventory already knows its room count before daily
@@ -414,7 +417,7 @@ export function BuildingList() {
               <BuildingRow
                 key={building.code}
                 building={building}
-                isFavorite={favorites.includes(buildingFavKey(building.code))}
+                isFavorite={favoriteSet.has(buildingFavKey(building.code))}
                 roomCountLabel={countLabel(building)}
                 onOpen={openBuilding}
                 onToggleFavorite={onToggleFavorite}

@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { CampusGeometries } from './geometry';
+import { buildingMaxHeight, buildingSolidGeometry } from './geometry';
+import { extrudeBuildingSolid } from './building-solid';
+import { createProjection } from './projection';
 import { packCampusGeometries, unpackCampusGeometries } from './geometry-transfer';
 
 describe('campus geometry transfer', () => {
@@ -15,6 +18,7 @@ describe('campus geometry transfer', () => {
       buildings: box,
       lampFlickerHeads: [plane],
       lampFlickerLate: [true, false],
+      buildingMaxHeights: { 'way/1': 14.5 },
     } as unknown as CampusGeometries);
     expect(transfer.length).toBeGreaterThan(0);
     expect(new Set(transfer).size).toBe(transfer.length);
@@ -28,5 +32,36 @@ describe('campus geometry transfer', () => {
     expect(Array.from(result.lampFlickerHeads[0].getAttribute('position').array)).toEqual(expected.plane);
     expect(result.lampFlickerHeads[0].getAttribute('color').itemSize).toBe(3);
     expect(result.lampFlickerLate).toEqual([true, false]);
+    expect(result.buildingMaxHeights).toEqual({ 'way/1': 14.5 });
+  });
+
+  it('matches buildingSolidGeometry via extrudeBuildingSolid and precomputed height', () => {
+    const building = {
+      id: 'way/test-solid',
+      name: 'Test Hall',
+      height: 16,
+      footprint: [
+        [-76.9428, 38.9867],
+        [-76.9424, 38.9867],
+        [-76.9424, 38.9871],
+        [-76.9428, 38.9871],
+      ] as [number, number][],
+    };
+    const proj = createProjection({
+      center: [-76.9426, 38.9869],
+      bbox: [-76.958, 38.976, -76.918, 38.995],
+      buildings: [building],
+      trees: [],
+      roads: [],
+      areas: [],
+      waterways: [],
+    });
+    const viaGeometry = buildingSolidGeometry(building, proj)!;
+    const viaSolid = extrudeBuildingSolid(building, proj, buildingMaxHeight(building))!;
+    expect(Array.from(viaSolid.getAttribute('position').array)).toEqual(
+      Array.from(viaGeometry.getAttribute('position').array),
+    );
+    viaGeometry.dispose();
+    viaSolid.dispose();
   });
 });

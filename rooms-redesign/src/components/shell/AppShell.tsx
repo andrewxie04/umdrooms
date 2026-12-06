@@ -44,42 +44,41 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const isWideSidePanel = useMediaQuery(WIDE_SIDE_QUERY);
   const isLandscapeSidePanel = useMediaQuery(LANDSCAPE_SIDE_QUERY);
   const selected = useCampusStore((s) => s.selected);
-  const buildings = useCampusStore((s) => s.buildings);
-  const dining = useCampusStore((s) => s.dining);
-  const parking = useCampusStore((s) => s.parking);
   const browsePanelHidden = useCampusStore((s) => s.browsePanelHidden);
   const setBrowsePanelHidden = useCampusStore((s) => s.setBrowsePanelHidden);
   const legendOpen = useCampusStore((s) => s.legendOpen);
   const favoritesOpen = useCampusStore((s) => s.favoritesOpen);
+  const selectedName = useCampusStore((s) => {
+    const sel = s.selected;
+    if (!sel) return undefined;
+    switch (sel.kind) {
+      case 'room': {
+        const resolved = resolveBuildingSelection(s.buildings, sel);
+        return resolved?.room?.name ?? resolved?.building.name;
+      }
+      case 'building':
+        return resolveBuildingSelection(s.buildings, sel)?.building.name;
+      case 'dining':
+        return s.dining.find((place) => place.id === sel.id)?.name;
+      case 'parking':
+        return s.parking.find((place) => place.id === sel.id)?.name;
+      case 'residence':
+        return RESIDENCE_HALLS.find((place) => place.id === sel.id)?.name;
+      case 'map-building':
+        return getMapBuilding(sel.id)?.name;
+    }
+  });
+  const selectedRoomBuildingName = useCampusStore((s) =>
+    s.selected?.kind === 'room'
+      ? resolveBuildingSelection(s.buildings, s.selected)?.building.name
+      : undefined
+  );
   // Read the current height during the breakpoint render. A delayed resize
   // effect could mount Vaul with desktop snap points on a newly narrow screen.
   const viewportHeight = useSyncExternalStore(subscribeViewportHeight, getViewportHeight, () => 800);
   const compactDetail = selected != null;
   const briefKind = selected?.kind === 'map-building' ? 'map'
     : selected?.kind === 'residence' ? 'residence' : null;
-  const selectedBuilding = selected?.kind === 'building' || selected?.kind === 'room'
-    ? resolveBuildingSelection(buildings, selected) : null;
-  let selectedName: string | undefined;
-  switch (selected?.kind) {
-    case 'room':
-      selectedName = selectedBuilding?.room?.name ?? selectedBuilding?.building.name;
-      break;
-    case 'building':
-      selectedName = selectedBuilding?.building.name;
-      break;
-    case 'dining':
-      selectedName = dining.find((place) => place.id === selected.id)?.name;
-      break;
-    case 'parking':
-      selectedName = parking.find((place) => place.id === selected.id)?.name;
-      break;
-    case 'residence':
-      selectedName = RESIDENCE_HALLS.find((place) => place.id === selected.id)?.name;
-      break;
-    case 'map-building':
-      selectedName = getMapBuilding(selected.id)?.name;
-      break;
-  }
   const landscapeBriefKind = !legendOpen && !favoritesOpen ? briefKind : null;
   const snapPoints = useMemo(() => [
     mobileMapPeek(viewportHeight),
@@ -96,6 +95,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
     snapIndexRef.current = next;
     setSnapIndexState(next);
   };
+  const mobileSheetValue = useMemo(() => ({
+    expand: () => setSnapIndex(EXPANDED_STOP),
+    showMap: () => setSnapIndex(MAP_STOP),
+  }), []);
   const setActiveSnapPoint: Dispatch<SetStateAction<number | string | null>> = (next) => {
     const value = typeof next === 'function' ? next(snapPoints[snapIndex]) : next;
     const index = snapPoints.indexOf(Number(value));
@@ -126,7 +129,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
           aria-label={browsePanelHidden ? 'Show room browser' : 'Hide room browser'}
           aria-controls="campus-browse-panel"
           aria-expanded={!browsePanelHidden}
-          className="pointer-events-auto absolute z-10 inline-flex min-h-10 items-center gap-2 rounded-xl border border-border/70 bg-card px-3 text-xs font-semibold text-foreground shadow-lg shadow-black/10 hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className="pointer-events-auto absolute z-10 inline-flex min-h-10 items-center gap-2 rounded-xl border border-border/70 bg-card px-3 text-xs font-semibold text-foreground shadow-lg shadow-black/10 transition-[left] duration-200 ease-out hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           style={{
             top: isLandscapeSidePanel ? '0.5rem' : '1rem',
             left: browsePanelHidden
@@ -142,13 +145,15 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <aside
           id="campus-browse-panel"
           aria-label="Campus availability browser"
+          aria-hidden={browsePanelHidden || undefined}
+          inert={browsePanelHidden || undefined}
           className={`${isLandscapeSidePanel
-            ? `pointer-events-auto absolute left-2 top-2 flex w-[min(360px,53vw)] flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-2xl shadow-black/10 ${landscapeBriefKind === 'map'
+            ? `pointer-events-auto absolute left-2 top-2 flex w-[min(360px,53vw)] flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-2xl shadow-black/10 transition-[transform,opacity] duration-200 ease-out ${landscapeBriefKind === 'map'
               ? 'h-[min(275px,calc(100dvh-1rem))]'
               : landscapeBriefKind === 'residence'
                 ? 'h-[min(340px,calc(100dvh-1rem))]'
                 : 'h-[calc(100dvh-1rem)]'}`
-            : 'pointer-events-auto absolute left-4 top-4 flex max-h-[calc(100vh-2rem)] w-[min(420px,42vw)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-2xl shadow-black/10'}${browsePanelHidden ? ' !hidden' : ''}`}
+            : 'pointer-events-auto absolute left-4 top-4 flex max-h-[calc(100vh-2rem)] w-[min(420px,42vw)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-2xl shadow-black/10 transition-[transform,opacity] duration-200 ease-out'}${browsePanelHidden ? ' pointer-events-none -translate-x-4 opacity-0' : ' translate-x-0 opacity-100'}`}
         >
           {children}
         </aside>
@@ -157,10 +162,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <MobileSheetContext.Provider value={{
-      expand: () => setSnapIndex(EXPANDED_STOP),
-      showMap: () => setSnapIndex(MAP_STOP),
-    }}>
+    <MobileSheetContext.Provider value={mobileSheetValue}>
       <Drawer
         key={briefKind ? `${briefKind}-detail` : compactDetail ? 'place-detail' : 'campus-browse'}
         open
@@ -208,9 +210,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
                   {selected ? selectedName ?? 'Selected place' : 'Campus Rooms'}
                 </p>
                 <p className="max-w-[calc(100vw-8.5rem)] truncate text-xs text-muted-foreground">
-                  {selected?.kind === 'room' && selectedBuilding?.building
-                    ? selectedBuilding.building.name
-                    : selected ? 'Tap to view details' : 'Find buildings & rooms'}
+                  {selectedRoomBuildingName ?? (selected ? 'Tap to view details' : 'Find buildings & rooms')}
                 </p>
               </div>
             </button>

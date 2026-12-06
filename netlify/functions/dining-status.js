@@ -145,16 +145,16 @@ function absoluteUrl(path) {
   return new URL(path, DINING_BASE_URL).toString();
 }
 
-function parseMealPane(pane, mealName) {
+function parseMealPane($, pane, mealName) {
   const sections = [];
 
   pane.find('.card').each((_, cardEl) => {
-    const card = cheerio.load(cardEl);
-    const sectionName = card('.card-title').first().text().trim() || mealName;
+    const card = $(cardEl);
+    const sectionName = card.find('.card-title').first().text().trim() || mealName;
     const items = [];
 
-    card('.menu-item-name').each((__, itemEl) => {
-      const item = card(itemEl);
+    card.find('.menu-item-name').each((__, itemEl) => {
+      const item = $(itemEl);
       const label = item.text().trim();
       if (!label) return;
       items.push({
@@ -192,7 +192,7 @@ function parseDiningPage(html, hall) {
     const pane = $(paneId);
     if (!pane.length) return;
 
-    const parsedMeal = parseMealPane(pane, mealName);
+    const parsedMeal = parseMealPane($, pane, mealName);
     if (parsedMeal.items.length > 0) {
       meals.push(parsedMeal);
     }

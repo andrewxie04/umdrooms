@@ -536,8 +536,11 @@ function roomMatchesCapacity(room: CampusRoomRecord, minCapacity: number): boole
   return Number.isFinite(capacity) && capacity >= minCapacity;
 }
 
-function deriveBuildings(ctx: DeriveContext): BuildingEntry[] {
-  const { dayFetch, libcalStatus } = useCampusStore.getState();
+function deriveBuildings(
+  ctx: DeriveContext,
+  storeState: Pick<CampusStore, 'dayFetch' | 'libcalStatus'> = useCampusStore.getState(),
+): BuildingEntry[] {
+  const { dayFetch, libcalStatus } = storeState;
   const base = classroomRaw.length
     ? classroomRaw
     : inventorySkeleton.length
@@ -685,6 +688,26 @@ function deriveParking(ctx: DeriveContext): ParkingLot[] {
   });
 }
 
+function recomputeBuildings(extraState?: Partial<CampusStore>): void {
+  const ctx = currentContext();
+  useCampusStore.setState((prev) => {
+    const next = extraState ? { ...prev, ...extraState } : prev;
+    return {
+      ...extraState,
+      buildings: deriveBuildings(ctx, next),
+      activeDateKey: getDateKey(ctx.startTime),
+    };
+  });
+}
+
+function recomputeDining(extraState?: Partial<CampusStore>): void {
+  const ctx = currentContext();
+  useCampusStore.setState({
+    ...extraState,
+    dining: deriveDining(ctx),
+  });
+}
+
 function recomputeDerived(): void {
   const ctx = currentContext();
   useCampusStore.setState({
@@ -716,32 +739,34 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
     resolvedClassroomCodes.clear();
     failedClassroomCodes.clear();
     classroomRaw = inventorySkeleton.slice();
-    useCampusStore.setState({ dayFetch: {
-      ...EMPTY_DAY_FETCH_STATE,
-      status: 'loading',
-      indeterminate: true,
-      dateKey,
-      totalRooms: roomTotal(inventorySkeleton),
-      totalBuildings: inventorySkeleton.length,
-    } });
-    recomputeDerived();
+    recomputeBuildings({
+      dayFetch: {
+        ...EMPTY_DAY_FETCH_STATE,
+        status: 'loading',
+        indeterminate: true,
+        dateKey,
+        totalRooms: roomTotal(inventorySkeleton),
+        totalBuildings: inventorySkeleton.length,
+      },
+    });
     try {
       // Baked days only change on deploy, so a shard seen this session is reused.
       const data = dayCache.get(dateKey) ?? await loadBundledDay(dateKey, shardAbort.signal);
       if (activeFetchId !== fetchId) return;
       if (data !== bundledBuildings) cacheDay(dateKey, data);
       classroomRaw = data;
-      useCampusStore.setState({ dayFetch: {
-        ...EMPTY_DAY_FETCH_STATE,
-        status: 'ready',
-        progress: 1,
-        dateKey,
-        completedRooms: roomTotal(data),
-        totalRooms: roomTotal(data),
-        completedBuildings: data.length,
-        totalBuildings: data.length,
-      } });
-      recomputeDerived();
+      recomputeBuildings({
+        dayFetch: {
+          ...EMPTY_DAY_FETCH_STATE,
+          status: 'ready',
+          progress: 1,
+          dateKey,
+          completedRooms: roomTotal(data),
+          totalRooms: roomTotal(data),
+          completedBuildings: data.length,
+          totalBuildings: data.length,
+        },
+      });
       return;
     } catch (error) {
       if (activeFetchId !== fetchId) return;
@@ -779,7 +804,7 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
     resolvedClassroomCodes.clear();
     failedClassroomCodes.clear();
     classroomRaw = cached;
-    useCampusStore.setState({
+    recomputeBuildings({
       dayFetch: {
         status: 'ready',
         updatedAt: dayCacheAt.get(dateKey),
@@ -793,7 +818,6 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
         totalBuildings: cached.length,
       },
     });
-    recomputeDerived();
     return;
   }
 
@@ -814,7 +838,7 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
   // Buildings whose refresh failed but whose stale snapshot is still shown;
   // the day is then neither cached nor persisted as fresh.
   const staleRetained = new Set<string>();
-  useCampusStore.setState({
+  recomputeBuildings({
     dayFetch: {
       status: 'loading',
       progress: 0,
@@ -827,7 +851,6 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
       totalBuildings: inventorySkeleton.length,
     },
   });
-  recomputeDerived();
 
   try {
     if (force) {
@@ -855,20 +878,22 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
             failedClassroomCodes.add(code);
           }
         }
-        useCampusStore.setState({
-          dayFetch: {
-            status: 'loading',
-            progress: progress.ratio ?? 0,
-            indeterminate: Boolean(progress.indeterminate),
-            error: null,
-            dateKey,
-            completedRooms: progress.completedRooms ?? 0,
-            totalRooms: progress.totalRooms ?? 0,
-            completedBuildings: progress.completedBuildings ?? 0,
-            totalBuildings: progress.totalBuildings ?? 0,
-          },
-        });
-        if (typeof progress.index === 'number' && Number.isInteger(progress.index) && progress.building) recomputeDerived();
+        const nextDayFetch: DayFetchState = {
+          status: 'loading',
+          progress: progress.ratio ?? 0,
+          indeterminate: Boolean(progress.indeterminate),
+          error: null,
+          dateKey,
+          completedRooms: progress.completedRooms ?? 0,
+          totalRooms: progress.totalRooms ?? 0,
+          completedBuildings: progress.completedBuildings ?? 0,
+          totalBuildings: progress.totalBuildings ?? 0,
+        };
+        if (typeof progress.index === 'number' && Number.isInteger(progress.index) && progress.building) {
+          recomputeBuildings({ dayFetch: nextDayFetch });
+        } else {
+          useCampusStore.setState({ dayFetch: nextDayFetch });
+        }
       },
     });
     if (activeFetchId !== fetchId) return;
@@ -888,7 +913,7 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
         ? `${staleRetained.size} building${staleRetained.size === 1 ? ' is' : 's are'} showing earlier data.`
         : null;
     const updatedAt = problem ? undefined : Date.now();
-    useCampusStore.setState({
+    recomputeBuildings({
       dayFetch: {
         status: problem ? 'error' : 'ready',
         updatedAt,
@@ -902,13 +927,12 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
         totalBuildings: sorted.length,
       },
     });
-    recomputeDerived();
   } catch (err: unknown) {
     if (controller.signal.aborted || activeFetchId !== fetchId) return;
     console.error(`Error fetching availability for ${dateKey}:`, err);
     // Successful buildings already streamed to the list; retain them while
     // marking the unfinished buildings unknown and offering a retry.
-    useCampusStore.setState({
+    recomputeBuildings({
       dayFetch: {
         status: 'error',
         progress: 0,
@@ -921,7 +945,6 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
         totalBuildings: inventorySkeleton.length,
       },
     });
-    recomputeDerived();
   }
 }
 
@@ -943,29 +966,22 @@ async function retryFailedDayData(dateKey: string): Promise<void> {
   const pendingCodes = failedIndexes.map((index) => String(inventorySkeleton[index].code ?? ''));
   const pendingBuildings = failedIndexes.map((index) => inventorySkeleton[index]);
   failedClassroomCodes.clear();
-  useCampusStore.setState({ dayFetch: {
-    ...EMPTY_DAY_FETCH_STATE,
-    status: 'loading',
-    dateKey,
-    totalRooms: roomTotal(pendingBuildings),
-    totalBuildings: pendingBuildings.length,
-  } });
-  recomputeDerived();
+  recomputeBuildings({
+    dayFetch: {
+      ...EMPTY_DAY_FETCH_STATE,
+      status: 'loading',
+      dateKey,
+      totalRooms: roomTotal(pendingBuildings),
+      totalBuildings: pendingBuildings.length,
+    },
+  });
 
   try {
     await fetchLiveAvailability(pendingBuildings, dateKey, {
       signal: controller.signal,
       onProgress: (progress: AvailabilityProgress) => {
         if (activeFetchId !== fetchId) return;
-        if (typeof progress.index === 'number' && Number.isInteger(progress.index) && progress.building) {
-          const fullIndex = failedIndexes[progress.index];
-          const code = pendingCodes[progress.index];
-          classroomRaw[fullIndex] = progress.building;
-          if (progress.succeeded) resolvedClassroomCodes.add(code);
-          else failedClassroomCodes.add(code);
-          recomputeDerived();
-        }
-        useCampusStore.setState({ dayFetch: {
+        const nextDayFetch: DayFetchState = {
           status: 'loading',
           progress: progress.ratio ?? 0,
           indeterminate: Boolean(progress.indeterminate),
@@ -975,7 +991,17 @@ async function retryFailedDayData(dateKey: string): Promise<void> {
           totalRooms: progress.totalRooms ?? roomTotal(pendingBuildings),
           completedBuildings: progress.completedBuildings ?? 0,
           totalBuildings: progress.totalBuildings ?? pendingBuildings.length,
-        } });
+        };
+        if (typeof progress.index === 'number' && Number.isInteger(progress.index) && progress.building) {
+          const fullIndex = failedIndexes[progress.index];
+          const code = pendingCodes[progress.index];
+          classroomRaw[fullIndex] = progress.building;
+          if (progress.succeeded) resolvedClassroomCodes.add(code);
+          else failedClassroomCodes.add(code);
+          recomputeBuildings({ dayFetch: nextDayFetch });
+        } else {
+          useCampusStore.setState({ dayFetch: nextDayFetch });
+        }
       },
     });
     if (activeFetchId !== fetchId) return;
@@ -985,34 +1011,36 @@ async function retryFailedDayData(dateKey: string): Promise<void> {
       cacheDay(dateKey, sorted);
       void persistDay(dateKey, sorted);
     }
-    useCampusStore.setState({ dayFetch: {
-      status: failedClassroomCodes.size ? 'error' : 'ready',
-      updatedAt: failedClassroomCodes.size ? undefined : Date.now(),
-      progress: 1,
-      indeterminate: false,
-      error: failedClassroomCodes.size
-        ? `${failedClassroomCodes.size} building${failedClassroomCodes.size === 1 ? '' : 's'} could not load availability.`
-        : null,
-      dateKey,
-      completedRooms: roomTotal(sorted),
-      totalRooms: roomTotal(sorted),
-      completedBuildings: sorted.length,
-      totalBuildings: sorted.length,
-    } });
-    recomputeDerived();
+    recomputeBuildings({
+      dayFetch: {
+        status: failedClassroomCodes.size ? 'error' : 'ready',
+        updatedAt: failedClassroomCodes.size ? undefined : Date.now(),
+        progress: 1,
+        indeterminate: false,
+        error: failedClassroomCodes.size
+          ? `${failedClassroomCodes.size} building${failedClassroomCodes.size === 1 ? '' : 's'} could not load availability.`
+          : null,
+        dateKey,
+        completedRooms: roomTotal(sorted),
+        totalRooms: roomTotal(sorted),
+        completedBuildings: sorted.length,
+        totalBuildings: sorted.length,
+      },
+    });
   } catch (error) {
     if (controller.signal.aborted || activeFetchId !== fetchId) return;
     for (const code of pendingCodes) {
       if (!resolvedClassroomCodes.has(code)) failedClassroomCodes.add(code);
     }
     console.error(`Error retrying availability for ${dateKey}:`, error);
-    useCampusStore.setState({ dayFetch: {
-      ...EMPTY_DAY_FETCH_STATE,
-      status: 'error',
-      error: `${failedClassroomCodes.size} building${failedClassroomCodes.size === 1 ? '' : 's'} could not load availability.`,
-      dateKey,
-    } });
-    recomputeDerived();
+    recomputeBuildings({
+      dayFetch: {
+        ...EMPTY_DAY_FETCH_STATE,
+        status: 'error',
+        error: `${failedClassroomCodes.size} building${failedClassroomCodes.size === 1 ? '' : 's'} could not load availability.`,
+        dateKey,
+      },
+    });
   }
 }
 
@@ -1063,8 +1091,7 @@ async function ensureLibCal(dateKey: string, force = false): Promise<void> {
   const cached = force ? undefined : libcalCache.get(dateKey);
   if (cached) {
     libraryRaw = cached;
-    useCampusStore.setState({ libcalStatus: 'ready' });
-    recomputeDerived();
+    recomputeBuildings({ libcalStatus: 'ready' });
     return;
   }
 
@@ -1072,15 +1099,17 @@ async function ensureLibCal(dateKey: string, force = false): Promise<void> {
   const controller = new AbortController();
   libcalAbort = controller;
   libraryRaw = [];
-  useCampusStore.setState({ libcalStatus: 'loading' });
-  recomputeDerived();
+  recomputeBuildings({ libcalStatus: 'loading' });
 
   let lastError: unknown;
   for (const delay of [0, 350, 1000]) {
     if (delay) await new Promise<void>((resolve) => setTimeout(resolve, delay));
     if (controller.signal.aborted) return;
     try {
-      const buildings = await fetchLibCalAvailabilityForDate(dateKey, { signal: controller.signal });
+      const buildings = await fetchLibCalAvailabilityForDate(dateKey, {
+        signal: controller.signal,
+        fresh: force,
+      } as { signal?: AbortSignal; fresh?: boolean });
       if (controller.signal.aborted) return;
       const returnedCodes = new Set(buildings.map((building: { code?: unknown }) => String(building.code ?? '')));
       if ([...LIBCAL_CODES].some((code) => !returnedCodes.has(code))) {
@@ -1088,8 +1117,7 @@ async function ensureLibCal(dateKey: string, force = false): Promise<void> {
       }
       boundedCacheSet(libcalCache, dateKey, buildings, DAY_CACHE_LIMIT);
       libraryRaw = buildings;
-      useCampusStore.setState({ libcalStatus: 'ready' });
-      recomputeDerived();
+      recomputeBuildings({ libcalStatus: 'ready' });
       return;
     } catch (err: unknown) {
       if (controller.signal.aborted) return;
@@ -1097,15 +1125,14 @@ async function ensureLibCal(dateKey: string, force = false): Promise<void> {
     }
   }
   console.error(`Error loading LibCal availability for ${dateKey}:`, lastError);
-  useCampusStore.setState({ libcalStatus: 'error' });
-  recomputeDerived();
+  recomputeBuildings({ libcalStatus: 'error' });
 }
 
 async function ensureDining(dateKey: string, force = false): Promise<void> {
   const cached = force ? undefined : diningCache.get(dateKey);
   if (cached) {
     diningRaw = cached;
-    recomputeDerived();
+    recomputeDining();
     return;
   }
 
@@ -1123,7 +1150,7 @@ async function ensureDining(dateKey: string, force = false): Promise<void> {
     if (persisted?.buildings.length) {
       saved = persisted.buildings;
       diningRaw = saved;
-      recomputeDerived();
+      recomputeDining();
     }
   }
 
@@ -1138,7 +1165,7 @@ async function ensureDining(dateKey: string, force = false): Promise<void> {
     console.error(`Error loading dining information for ${dateKey}:`, err);
     diningRaw = saved ?? [];
   }
-  recomputeDerived();
+  recomputeDining();
 }
 
 /** Refetches everything keyed by the active campus day, then re-derives. */
@@ -1199,25 +1226,14 @@ function syncNowTicker(): void {
 async function runInit(): Promise<void> {
   useCampusStore.setState({ loading: { status: 'loading', progress: 0, error: null } });
 
-  // Speculative: if the day turns out to be outside the baked range, the
-  // live path runs instead and this small request is simply unused.
+  // Speculative: start the baked day shard, LibCal, and dining fetches in
+  // parallel with the room inventory so none wait behind it.
   const initialDateKey = useCampusStore.getState().activeDateKey;
   const shardResponse = fetch(`${BASE_URL}availability-days/${initialDateKey}.json`);
   shardResponse.catch(() => undefined);
   earlyShard = { dateKey: initialDateKey, response: shardResponse };
-
-  // Metadata skeleton (non-blocking): gives the map building positions even
-  // before / if the big bundled dataset arrives.
-  fetch(`${BASE_URL}buildings_metadata.json`)
-    .then((r) => {
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return r.json();
-    })
-    .then((data) => {
-      metadataBuildings = sortBuildings(data);
-      if (!bundledBuildings.length) recomputeDerived();
-    })
-    .catch((err) => console.error('Error loading building metadata:', err));
+  const libcalPromise = ensureLibCal(initialDateKey);
+  const diningPromise = ensureDining(initialDateKey);
 
   try {
     const data = await fetchJsonWithProgress(`${BASE_URL}buildings_inventory.json`, {
@@ -1249,15 +1265,28 @@ async function runInit(): Promise<void> {
       loading: { status: 'ready', progress: 1, error: null },
     });
 
+    const activeDateKey = useCampusStore.getState().activeDateKey;
     await Promise.allSettled([
-      ensureDayData(useCampusStore.getState().activeDateKey),
-      ensureLibCal(useCampusStore.getState().activeDateKey),
-      ensureDining(useCampusStore.getState().activeDateKey),
+      ensureDayData(activeDateKey),
+      activeDateKey === initialDateKey ? libcalPromise : ensureLibCal(activeDateKey),
+      activeDateKey === initialDateKey ? diningPromise : ensureDining(activeDateKey),
     ]);
     recomputeDerived();
     prefetchAdjacentDays(useCampusStore.getState().activeDateKey);
     syncNowTicker();
   } catch (err: unknown) {
+    // Fallback skeleton if the primary inventory fails to load.
+    if (!metadataBuildings.length) {
+      fetch(`${BASE_URL}buildings_metadata.json`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((meta) => {
+          if (Array.isArray(meta)) {
+            metadataBuildings = sortBuildings(meta);
+            if (!inventorySkeleton.length) recomputeDerived();
+          }
+        })
+        .catch(() => undefined);
+    }
     console.error('Error loading building data:', err);
     initPromise = null; // allow a later init() call to retry
     useCampusStore.setState({

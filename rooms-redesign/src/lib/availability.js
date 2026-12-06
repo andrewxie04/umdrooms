@@ -26,17 +26,25 @@ function nthWeekdayOf(year, month, weekday, n) {
   return new Date(year, month + 1, -diff);
 }
 
+const floatingHolidayCache = new Map();
+const holidayResultCache = new Map();
+
 function getFloatingHolidays(year) {
-  return [
-    nthWeekdayOf(year, 0, 1, 3),      // MLK Day — 3rd Monday in Jan
-    nthWeekdayOf(year, 4, 1, -1),      // Memorial Day — last Monday in May
-    nthWeekdayOf(year, 8, 1, 1),       // Labor Day — 1st Monday in Sep
-    nthWeekdayOf(year, 10, 4, 4),      // Thanksgiving — 4th Thursday in Nov
-    (() => {                           // Day after Thanksgiving
-      const thx = nthWeekdayOf(year, 10, 4, 4);
-      return new Date(year, thx.getMonth(), thx.getDate() + 1);
-    })(),
-  ].map((d) => format(d, 'MM-dd'));
+  let cached = floatingHolidayCache.get(year);
+  if (!cached) {
+    cached = [
+      nthWeekdayOf(year, 0, 1, 3),      // MLK Day — 3rd Monday in Jan
+      nthWeekdayOf(year, 4, 1, -1),      // Memorial Day — last Monday in May
+      nthWeekdayOf(year, 8, 1, 1),       // Labor Day — 1st Monday in Sep
+      nthWeekdayOf(year, 10, 4, 4),      // Thanksgiving — 4th Thursday in Nov
+      (() => {                           // Day after Thanksgiving
+        const thx = nthWeekdayOf(year, 10, 4, 4);
+        return new Date(year, thx.getMonth(), thx.getDate() + 1);
+      })(),
+    ].map((d) => format(d, 'MM-dd'));
+    floatingHolidayCache.set(year, cached);
+  }
+  return cached;
 }
 
 const OPERATING_START_HOUR = 7;  // 7 AM
@@ -178,10 +186,18 @@ export function debugClassroomAvailability(room, selectedStartDateTime, selected
  * Checks if a given date is a university holiday.
  */
 export function isUniversityHoliday(date) {
-  const md = format(date, 'MM-dd', { timeZone: 'America/New_York' });
-  if (FIXED_HOLIDAYS.includes(md)) return true;
-  const year = parseInt(format(date, 'yyyy', { timeZone: 'America/New_York' }), 10);
-  return getFloatingHolidays(year).includes(md);
+  const dateKey = format(date, 'yyyy-MM-dd', { timeZone: 'America/New_York' });
+  const cached = holidayResultCache.get(dateKey);
+  if (cached !== undefined) return cached;
+  const md = dateKey.slice(5);
+  let result = FIXED_HOLIDAYS.includes(md);
+  if (!result) {
+    const year = parseInt(dateKey.slice(0, 4), 10);
+    result = getFloatingHolidays(year).includes(md);
+  }
+  if (holidayResultCache.size > 512) holidayResultCache.clear();
+  holidayResultCache.set(dateKey, result);
+  return result;
 }
 
 /**
@@ -688,12 +704,60 @@ export function getBuildingAvailability(
   return allClosed ? 'Closed' : 'Unavailable';
 }
 
+/**
+ * @param {any} room
+ * @param {{ startTime?: Date | null, endTime?: Date | null, isNow?: boolean, durationFilter?: number }} [options]
+ */
 export function getRoomRenderState(
   room,
   { startTime = null, endTime = null, isNow = false, durationFilter = 0 } = {}
 ) {
   const rawStatus = getClassroomAvailability(room, startTime, endTime);
-  const availableHours = isNow ? getAvailableForHours(room, startTime) : 0;
+  let availableHours = 0;
+  let availableEndDecimal = null;
+
+  if (isNow && rawStatus === 'Available') {
+    const timeZone = 'America/New_York';
+    const now = startTime
+      ? toZonedTime(startTime, timeZone)
+      : toZonedTime(new Date(), timeZone);
+    const currentHour = now.getHours() + now.getMinutes() / 60;
+
+    if (isLibCalRoom(room)) {
+      const currentBlock = getLibCalCurrentBlock(room, now);
+      if (currentBlock) {
+        const range = normalizeLibCalRange(currentBlock.time_start, currentBlock.time_end);
+        if (range) {
+          const normalizedHour = normalizeLibCalHour(currentHour, range.start);
+          availableHours = Math.max(0, range.end - normalizedHour);
+          availableEndDecimal = currentBlock.time_end;
+        }
+      }
+    } else if (isSupplementalRoom(room)) {
+      const currentBlock = getSupplementalAvailableBlocks(room, now).find(
+        (block) => currentHour >= block.start && currentHour < block.end
+      );
+      if (currentBlock) {
+        availableHours = Math.max(0, currentBlock.end - currentHour);
+        availableEndDecimal = currentBlock.end;
+      }
+    } else {
+      const dateString = format(now, 'yyyy-MM-dd', { timeZone });
+      let earliestNextStart = OPERATING_END_HOUR;
+      for (const ev of room.availability_times || []) {
+        if (ev.status !== 1) continue;
+        const eventDatePart = String(ev.date || '').split('T')[0];
+        if (eventDatePart !== dateString) continue;
+        const startDecimal = parseFloat(ev.time_start);
+        if (Number.isFinite(startDecimal) && startDecimal > currentHour && startDecimal < earliestNextStart) {
+          earliestNextStart = startDecimal;
+        }
+      }
+      availableHours = Math.max(0, earliestNextStart - currentHour);
+      availableEndDecimal = earliestNextStart;
+    }
+  }
+
   const openingSoonInfo =
     isNow && rawStatus === 'Opening Soon'
       ? getOpeningSoonInfo(room, startTime)
@@ -726,8 +790,8 @@ export function getRoomRenderState(
       ? 'Bookable Later'
       : filteredStatus;
   const availableUntil =
-    isNow && filteredStatus === 'Available'
-      ? getAvailableUntil(room, startTime)
+    isNow && filteredStatus === 'Available' && availableEndDecimal != null
+      ? formatDecimalHour(availableEndDecimal)
       : null;
 
   return {

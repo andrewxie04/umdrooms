@@ -5,7 +5,7 @@ import { westStairForFloor } from './iribe/west-stair-layout';
 import { ANTONOV_EXTERIOR_PIECES } from './iribe/antonov-exterior-layout';
 import { COURTYARD_APRON } from './iribe/lobby-entrance-layout';
 import { communicatingStairForFloor } from './iribe/communicating-layout';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUp, ArrowDown, ArrowRight, BookOpen, Footprints, X } from 'lucide-react';
 import { useInteriorStore } from './store';
 import { createIribeScene, type LiftUIState } from './iribe/scene';
@@ -14,6 +14,23 @@ import { FLOOR_LABEL, FAMILY_TERRACE, footprintForFloor, ROOMS, roomTitle, point
 import { FAMILY_BEDS } from './iribe/family-garden-layout';
 import { ROOF_BEDS, ROOF_LAWN, ROOF_POOL } from './iribe/roof-layout';
 import { IRIBE_REFERENCES, INTERIOR_FIDELITY } from './iribe/reference';
+
+const InteriorFloorPlan=memo(function InteriorFloorPlan({floor}:{floor:FloorId}){
+ const footprint=footprintForFloor(floor),communicating=communicatingStairForFloor(floor),westStair=westStairForFloor(floor);
+ return <>
+  {floor==='1'&&<><polygon points={FAMILY_TERRACE.map(p=>p.join(',')).join(' ')} fill="#d7cbb7" stroke="#858982" strokeWidth=".4"/>{FAMILY_BEDS.map((bed,i)=><polygon key={i} points={bed.map(p=>p.join(',')).join(' ')} fill="#77935c"/>)}</>}
+  {floor==='G'&&ANTONOV_EXTERIOR_PIECES.map((p,i)=><polygon key={`exterior-${i}`} points={p.polygon.map(v=>v.join(',')).join(' ')} fill="#d7cbb7" stroke="#858982" strokeWidth=".2"/>)}
+  {floor==='G'&&<polygon points={CANOPY_APRON.map(p=>p.join(',')).join(' ')} fill="#d7cbb7" stroke="#858982" strokeWidth=".2"/>}
+  {floor==='G'&&<polygon points={SOUTH_APRON.map(p=>p.join(',')).join(' ')} fill="#d7cbb7" stroke="#858982" strokeWidth=".2"/>}
+  {floor==='G'&&<polygon points={COURTYARD_APRON.map(p=>p.join(',')).join(' ')} fill="#d7cbb7" stroke="#858982" strokeWidth=".2"/>}
+  <polygon points={footprint.map(p=>p.join(',')).join(' ')} fill="#e2ded2" stroke="#858982" strokeWidth=".4"/>
+  {floor==='R'&&<>{[ROOF_LAWN,...ROOF_BEDS].map((p,i)=><polygon key={i} points={p.map(p=>p.join(',')).join(' ')} fill="#77935c"/>)}<polygon points={ROOF_POOL.map(p=>p.join(',')).join(' ')} fill="#587b87"/></>}
+  {ROOMS.filter(r=>r.floor===floor&&r.kind!=='garden').map(r=><polygon key={r.id} points={r.polygon.map(p=>p.join(',')).join(' ')} fill="#b9bfb6" stroke="#faf7ee" strokeWidth=".35"/>)}
+  {communicating&&<><polygon points={communicating.void.map(p=>p.join(',')).join(' ')} fill="#faf7ee" stroke="#858982" strokeWidth=".3"/><polygon points={communicating.core.map(p=>p.join(',')).join(' ')} fill="#b9bfb6"/><polyline points={communicating.path.map(p=>p.join(',')).join(' ')} fill="none" stroke="#858982" strokeWidth=".6"/></>}
+  {westStair&&<><polygon points={westStair.shaft.map(p=>p.join(',')).join(' ')} fill="#faf7ee" stroke="#858982" strokeWidth=".3"/><polyline points={[westStair.flights[0].from,...westStair.flights.map(f=>f.to)].map(p=>`${p[0]},${p[2]}`).join(' ')} fill="none" stroke="#858982" strokeWidth=".5"/></>}
+  {(floor==='G'||floor==='1')&&<><polygon points={SOUTH_STAIR_OPENING.map(p=>p.join(',')).join(' ')} fill="#faf7ee" stroke="#858982" strokeWidth=".3"/>{SOUTH_STAIR_RUNS.map((run,i)=><polyline key={i} points={`${run.from[0]},${run.from[2]} ${run.to[0]},${run.to[2]}`} fill="none" stroke="#858982" strokeWidth=".5"/>)}</>}
+ </>;
+});
 
 export default function IribeInterior(){
  const host=useRef<HTMLDivElement>(null),scene=useRef<ReturnType<typeof createIribeScene>|null>(null);
@@ -54,7 +71,7 @@ export default function IribeInterior(){
    if(room){selectedSpace.current=room;setSpaceName(roomTitle(room));}
   }
  };
- const footprint=footprintForFloor(floor),communicating=communicatingStairForFloor(floor),westStair=westStairForFloor(floor);
+ const communicating=communicatingStairForFloor(floor),westStair=westStairForFloor(floor);
  return <div className="fixed inset-0 z-50 bg-[#d5dedc] text-[#282b29]">
   <div ref={host} className="absolute inset-0" />
   {startup!==null&&!error&&<div role="status" className="absolute inset-0 flex items-center justify-center bg-[#faf7ee] px-8">
@@ -81,17 +98,7 @@ export default function IribeInterior(){
    <label className="text-xs">Explore a floor<select disabled={startup!==null||lift?.riding} value={floor} onChange={e=>changeFloor(e.target.value as FloorId)} className="mt-2 block min-h-10 rounded-lg border border-black/15 bg-transparent px-3 text-sm disabled:opacity-40">{Object.entries(FLOOR_LABEL).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
    {(westStair||communicating||ROOMS.some(r=>r.floor===floor&&r.listed!==false))&&<label className="mt-3 block text-xs">Visit a space<select disabled={startup!==null||lift?.riding} value="" onChange={e=>visitSpace(e.target.value)} className="mt-2 block min-h-10 w-44 rounded-lg border border-black/15 bg-transparent px-2 text-sm"><option value="" disabled>Choose a space</option>{LIFT_FLOORS.includes(floor)&&<option value="central-lifts">Central lifts</option>}{(floor==='G'||floor==='1')&&<><option value="atrium-stair">Atrium stair</option><option value="south-stair">South stair</option></>}{floor==='G'&&<><option value="canopy-entrance">Canopy entrance</option><option value="south-entrance">South entrance</option><option value="courtyard-entrance">Courtyard entrance</option><option value="antonov-rear">Antonov · rear aisle</option><option value="antonov-exterior">Antonov · outdoor stair</option></>}{communicating&&<option value="communicating-stair">Stairs to Level {floor===communicating.lower?communicating.upper:communicating.lower}</option>}{floor==='1'&&<option value="west-offices">West office corridor</option>}{floor==='5'&&<option value="north-offices">North office corridor</option>}{westStair&&<option value="west-stair">West stair</option>}{ROOMS.filter(r=>r.floor===floor&&r.listed!==false).map(r=><option key={r.id} value={r.id}>{roomTitle(r)}</option>)}</select></label>}
    <svg viewBox="-50 -75 105 145" className="mt-2 hidden h-36 w-32 sm:block" aria-label="Interior position">
-    {floor==='1'&&<><polygon points={FAMILY_TERRACE.map(p=>p.join(',')).join(' ')} fill="#d7cbb7" stroke="#858982" strokeWidth=".4"/>{FAMILY_BEDS.map((bed,i)=><polygon key={i} points={bed.map(p=>p.join(',')).join(' ')} fill="#77935c"/>)}</>}
-    {floor==='G'&&ANTONOV_EXTERIOR_PIECES.map((p,i)=><polygon key={`exterior-${i}`} points={p.polygon.map(v=>v.join(',')).join(' ')} fill="#d7cbb7" stroke="#858982" strokeWidth=".2"/>)}
-    {floor==='G'&&<polygon points={CANOPY_APRON.map(p=>p.join(',')).join(' ')} fill="#d7cbb7" stroke="#858982" strokeWidth=".2"/>}
-    {floor==='G'&&<polygon points={SOUTH_APRON.map(p=>p.join(',')).join(' ')} fill="#d7cbb7" stroke="#858982" strokeWidth=".2"/>}
-    {floor==='G'&&<polygon points={COURTYARD_APRON.map(p=>p.join(',')).join(' ')} fill="#d7cbb7" stroke="#858982" strokeWidth=".2"/>}
-    <polygon points={footprint.map(p=>p.join(',')).join(' ')} fill="#e2ded2" stroke="#858982" strokeWidth=".4"/>
-    {floor==='R'&&<>{[ROOF_LAWN,...ROOF_BEDS].map((p,i)=><polygon key={i} points={p.map(p=>p.join(',')).join(' ')} fill="#77935c"/>)}<polygon points={ROOF_POOL.map(p=>p.join(',')).join(' ')} fill="#587b87"/></>}
-    {ROOMS.filter(r=>r.floor===floor&&r.kind!=='garden').map(r=><polygon key={r.id} points={r.polygon.map(p=>p.join(',')).join(' ')} fill="#b9bfb6" stroke="#faf7ee" strokeWidth=".35"/>)}
-    {communicating&&<><polygon points={communicating.void.map(p=>p.join(',')).join(' ')} fill="#faf7ee" stroke="#858982" strokeWidth=".3"/><polygon points={communicating.core.map(p=>p.join(',')).join(' ')} fill="#b9bfb6"/><polyline points={communicating.path.map(p=>p.join(',')).join(' ')} fill="none" stroke="#858982" strokeWidth=".6"/></>}
-    {westStair&&<><polygon points={westStair.shaft.map(p=>p.join(',')).join(' ')} fill="#faf7ee" stroke="#858982" strokeWidth=".3"/><polyline points={[westStair.flights[0].from,...westStair.flights.map(f=>f.to)].map(p=>`${p[0]},${p[2]}`).join(' ')} fill="none" stroke="#858982" strokeWidth=".5"/></>}
-    {(floor==='G'||floor==='1')&&<><polygon points={SOUTH_STAIR_OPENING.map(p=>p.join(',')).join(' ')} fill="#faf7ee" stroke="#858982" strokeWidth=".3"/>{SOUTH_STAIR_RUNS.map((run,i)=><polyline key={i} points={`${run.from[0]},${run.from[2]} ${run.to[0]},${run.to[2]}`} fill="none" stroke="#858982" strokeWidth=".5"/>)}</>}
+    <InteriorFloorPlan floor={floor} />
     <circle cx={location[0]} cy={location[1]} r="1.8" fill="#b51c32" stroke="white" strokeWidth=".5"/>
    </svg>
   </div>

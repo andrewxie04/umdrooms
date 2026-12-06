@@ -190,4 +190,34 @@ describe('two-finger map navigation', () => {
       expect(controls.getGoalPose().phi).toBe(0.6);
     } finally { controls.dispose(); }
   });
+
+  it('interpolates distance logarithmically during flyTo', () => {
+    const { controls } = touchRig();
+    try {
+      controls.setPose({ distance: 2000 });
+      controls.flyTo({ distance: 200 }, 1000);
+      controls.update(0.5);
+      const midDist = controls.getPose().distance;
+      expect(midDist).toBeCloseTo(Math.sqrt(2000 * 200), 1);
+      expect(midDist).toBeLessThan(700);
+    } finally { controls.dispose(); }
+  });
+
+  it('increments getPoseVersion only while pose is changing', () => {
+    const { controls } = touchRig();
+    try {
+      const v0 = controls.getPoseVersion();
+      controls.setPose({ theta: 0.25 });
+      const v1 = controls.getPoseVersion();
+      expect(v1).toBeGreaterThan(v0);
+      controls.flyTo({ distance: 500 }, 200);
+      controls.update(0.1);
+      const v2 = controls.getPoseVersion();
+      expect(v2).toBeGreaterThan(v1);
+      for (let i = 0; i < 60; i++) controls.update(0.1);
+      const vSettled = controls.getPoseVersion();
+      controls.update(0.1);
+      expect(controls.getPoseVersion()).toBe(vSettled);
+    } finally { controls.dispose(); }
+  });
 });

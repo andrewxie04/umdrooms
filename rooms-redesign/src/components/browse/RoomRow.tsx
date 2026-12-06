@@ -7,7 +7,7 @@ import { scheduleEnd, campusFormat } from '@/lib/schedule';
 // type/floor/capacity grid, feature chips, and the day's event list with
 // per-event expand/collapse.
 
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { BookOpen, ChevronDown, Clock3, ExternalLink, Share2, Star } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useCampusStore } from '@/lib/store';
@@ -32,7 +32,7 @@ import {
 } from './utils';
 import { RoomTimeline } from './RoomTimeline';
 
-export function RoomRow({
+export const RoomRow = memo(function RoomRow({
   room,
   buildingCode,
   buildingName,
@@ -49,13 +49,11 @@ export function RoomRow({
   expanded: boolean;
   selected: boolean;
   isFavorite: boolean;
-  onToggleExpand: () => void;
-  onToggleFavorite: () => void;
-  onBook: () => void;
+  onToggleExpand: (roomId: string) => void;
+  onToggleFavorite: (roomId: string) => void;
+  onBook: (roomId: string) => void;
 }) {
   const viewMode = useCampusStore((s) => s.viewMode);
-  const scheduleDurationMin = useCampusStore((s) => s.scheduleDurationMin);
-  const scheduleDate = useCampusStore((s) => s.scheduleDate);
 
   const isLibCal = room.raw?.source === 'libcal';
   const bookingAction = room.status === 'available' ? 'Book' : 'See times';
@@ -100,6 +98,7 @@ export function RoomRow({
     const params = new URLSearchParams();
     params.set('building', buildingCode);
     params.set('room', room.name);
+    const { scheduleDate, scheduleDurationMin } = useCampusStore.getState();
     if (viewMode === 'schedule') {
       params.set('start', scheduleDate.toISOString());
       params.set('end', scheduleEnd(scheduleDate, scheduleDurationMin).toISOString());
@@ -144,6 +143,7 @@ export function RoomRow({
     <div
       className={cn(
         'rounded-xl border bg-card/80 shadow-sm transition-[border-color,background-color,box-shadow]',
+        !expanded && 'rooms-room-row',
         selected
           ? 'border-primary/35 bg-primary/5'
           : 'border-border/70 hover:border-border hover:bg-card',
@@ -158,7 +158,7 @@ export function RoomRow({
       >
         <button
           type="button"
-          onClick={onToggleExpand}
+          onClick={() => onToggleExpand(room.id)}
           aria-expanded={expanded}
           aria-label={`${expanded ? 'Hide' : 'Show'} details for ${room.name}. ${metaParts.join(' · ')}`}
           className="absolute inset-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
@@ -180,7 +180,7 @@ export function RoomRow({
         {isLibCal && (
           <button
             type="button"
-            onClick={onBook}
+            onClick={() => onBook(room.id)}
             aria-label={`${bookingAction} ${room.name}`}
             className="relative z-10 inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-2.5 text-[11px] font-semibold text-accent-foreground transition-colors hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary max-[359px]:col-start-2 max-[359px]:row-start-2 max-[359px]:justify-self-start"
           >
@@ -193,7 +193,7 @@ export function RoomRow({
           type="button"
           aria-label={isFavorite ? `Remove ${room.name} from favorites` : `Add ${room.name} to favorites`}
           aria-pressed={isFavorite}
-          onClick={onToggleFavorite}
+          onClick={() => onToggleFavorite(room.id)}
           className={cn(
             'relative z-10 inline-flex size-11 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
             isLibCal && 'max-[359px]:col-start-3 max-[359px]:row-start-2',
@@ -272,7 +272,7 @@ export function RoomRow({
       )}
     </div>
   );
-}
+});
 
 // --- Detail grid: TYPE / FLOOR / CAPACITY / FEATURES (live-site parity) ----
 

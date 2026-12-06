@@ -85,7 +85,7 @@ export function makeGroundTexture(groundSizeMetres: number, anisotropy: number):
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(groundSizeMetres / TILE_METRES, groundSizeMetres / TILE_METRES);
-  texture.anisotropy = Math.min(8, anisotropy);
+  texture.anisotropy = Math.min(4, anisotropy);
   return texture;
 }
 
@@ -119,7 +119,7 @@ export function makeSurfaceTexture(anisotropy: number): THREE.CanvasTexture {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = Math.min(8, anisotropy);
+  texture.anisotropy = Math.min(4, anisotropy);
   return texture;
 }
 
@@ -167,7 +167,7 @@ export function makeBuildingTexture(anisotropy: number): THREE.CanvasTexture {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = Math.min(8, anisotropy);
+  texture.anisotropy = Math.min(4, anisotropy);
   return texture;
 }
 

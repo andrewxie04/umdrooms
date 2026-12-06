@@ -5,7 +5,12 @@ import { distanceToSegment, pointInPolygon, type Point, type Polygon } from './l
 import type { Barrier } from './model';
 
 export function canStand(point:Point,footprint:Polygon,barriers:Barrier[],radius=.24):boolean {
- return pointInPolygon(point,footprint) && !barriers.some(b=>distanceToSegment(point,b.a,b.b)<radius);
+ const px=point[0],pz=point[1];
+ return pointInPolygon(point,footprint) && !barriers.some(b=>{
+  const ax=b.a[0],az=b.a[1],bx=b.b[0],bz=b.b[1];
+  if(px<(ax<bx?ax:bx)-radius||px>(ax>bx?ax:bx)+radius||pz<(az<bz?az:bz)-radius||pz>(az>bz?az:bz)+radius)return false;
+  return distanceToSegment(point,b.a,b.b)<radius;
+ });
 }
 /** Small substeps prevent tunnelling, with independent axes for sliding along walls. */
 export function walkStep(position:Point,delta:Point,footprint:Polygon,barriers:Barrier[]):Point {
@@ -26,7 +31,12 @@ export function walkStep3(position:Position,delta:Point,barriers:(floor:FloorId)
   const blocked=FLOOR_ORDER.some(floor=>{
    const localHeight=h-FLOOR_HEIGHT[floor],ceiling=floor==='G'?10.5:floor==='R'?1.2:4.2;
    if(localHeight+1.65<=(floor==='G'?-AMPH_DROP:0)||localHeight>=ceiling)return false;
-   return barriers(floor).some(b=>localHeight+.18<(b.maxY??ceiling)&&localHeight+1.65>(b.minY??0)&&distanceToSegment([nx,nz],b.a,b.b)<.24);
+   return barriers(floor).some(b=>{
+    if(localHeight+.18>=(b.maxY??ceiling)||localHeight+1.65<=(b.minY??0))return false;
+    const ax=b.a[0],az=b.a[1],bx=b.b[0],bz=b.b[1];
+    if(nx<(ax<bx?ax:bx)-.24||nx>(ax>bx?ax:bx)+.24||nz<(az<bz?az:bz)-.24||nz>(az>bz?az:bz)+.24)return false;
+    return distanceToSegment([nx,nz],b.a,b.b)<.24;
+   });
   });
   if(!blocked){x=nx;y=h;z=nz;}
  }

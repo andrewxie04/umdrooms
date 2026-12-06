@@ -137,7 +137,12 @@ export function searchMapBuildings(
   });
 }
 
+const roomSearchHaystackCache = new WeakMap<RoomEntry, string>();
+const buildingSearchHaystackCache = new WeakMap<BuildingEntry, string>();
+
 function getRoomSearchHaystack(room: RoomEntry): string {
+  const cached = roomSearchHaystackCache.get(room);
+  if (cached !== undefined) return cached;
   const raw = room.raw ?? {};
   const parts: string[] = [room.name];
   if (typeof raw.type === 'string') parts.push(raw.type);
@@ -150,7 +155,9 @@ function getRoomSearchHaystack(room: RoomEntry): string {
     parts.push('lecture hall', 'lecture halls');
   }
 
-  return normalizeSearchText(parts.filter(Boolean).join(' '));
+  const normalized = normalizeSearchText(parts.filter(Boolean).join(' '));
+  roomSearchHaystackCache.set(room, normalized);
+  return normalized;
 }
 
 export interface RoomMatch {
@@ -193,7 +200,11 @@ export function matchRoom(
 
 export function buildingMatchesQuery(building: BuildingEntry, normalizedQuery: string): boolean {
   if (!normalizedQuery) return true;
-  const haystack = normalizeSearchText(`${building.name} ${building.code}`);
+  let haystack = buildingSearchHaystackCache.get(building);
+  if (haystack === undefined) {
+    haystack = normalizeSearchText(`${building.name} ${building.code}`);
+    buildingSearchHaystackCache.set(building, haystack);
+  }
   return haystack.includes(normalizedQuery);
 }
 

@@ -137,8 +137,17 @@
 @layer utilities {
   /* Thin, theme-tinted scrollbar for the panel's scroll regions. */
   .rooms-scroll {
+    contain: layout style;
     scrollbar-width: thin;
     scrollbar-color: hsl(var(--border)) transparent;
+  }
+  .rooms-list-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 72px;
+  }
+  .rooms-room-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 66px;
   }
   .rooms-scroll::-webkit-scrollbar {
     width: 6px;

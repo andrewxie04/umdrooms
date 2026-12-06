@@ -68,8 +68,38 @@ async function postJson(url, body, { signal } = {}) {
   return payload;
 }
 
-export async function fetchLibCalAvailabilityForDate(dateKey, { signal } = {}) {
-  const payload = await postJson(LIBCAL_AVAILABILITY_ENDPOINT, { date: dateKey }, { signal });
+// Set once a deployment answers GET with 405 (it predates cacheable GETs).
+let libcalGetUnsupported = false;
+
+async function getJson(url, { signal, fresh = false } = {}) {
+  const response = await fetch(url, { signal, ...(fresh ? { cache: 'no-store' } : {}) });
+  if (response.status === 405) return { unsupported: true };
+  const text = await response.text();
+  let payload = null;
+  try {
+    payload = text ? JSON.parse(text) : null;
+  } catch (_) {
+    payload = null;
+  }
+  if (!response.ok) {
+    const errorMessage = payload?.details || payload?.error || text || `HTTP ${response.status}`;
+    throw new Error(errorMessage);
+  }
+  return { payload };
+}
+
+export async function fetchLibCalAvailabilityForDate(dateKey, { signal, fresh = false } = {}) {
+  let payload = null;
+  if (!libcalGetUnsupported) {
+    const query = new URLSearchParams({ date: dateKey });
+    if (fresh) query.set('fresh', String(Math.floor(Date.now() / 60000)));
+    const result = await getJson(`${LIBCAL_AVAILABILITY_ENDPOINT}?${query}`, { signal, fresh });
+    if (result.unsupported) libcalGetUnsupported = true;
+    else payload = result.payload;
+  }
+  if (libcalGetUnsupported) {
+    payload = await postJson(LIBCAL_AVAILABILITY_ENDPOINT, { date: dateKey }, { signal });
+  }
   return Array.isArray(payload?.buildings) ? payload.buildings : [];
 }
 

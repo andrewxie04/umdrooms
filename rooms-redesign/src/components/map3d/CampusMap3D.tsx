@@ -60,6 +60,8 @@ interface MarkerRecord {
   statusEls: HTMLElement[];
   labelEl: HTMLDivElement | null;
   hidden: boolean;
+  lastX?: number;
+  lastY?: number;
   /** Screen-space separation for venues that share one mapped coordinate. */
   offsetX?: number;
 }
@@ -72,10 +74,10 @@ interface MarkerRecord {
 const STYLE_ID = 'campus-map3d-overlay-styles';
 
 const OVERLAY_CSS = `
-.m3d-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 10; }
+.m3d-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 10; contain: layout style; }
 .m3d-marker { position: absolute; left: -20px; top: -20px; width: 40px; height: 40px;
   display: flex; align-items: center; justify-content: center; pointer-events: auto;
-  cursor: pointer; will-change: transform; border-radius: 9999px; outline: none; }
+  cursor: pointer; contain: layout style; border-radius: 9999px; outline: none; }
 .m3d-marker:focus-visible { outline: 2px solid #e21833; outline-offset: 1px; }
 .m3d-marker::after { content: attr(data-name); position: absolute; bottom: calc(100% + 4px);
   left: 50%; transform: translate(-50%, 3px); z-index: 2; width: max-content;
@@ -763,18 +765,36 @@ export default function CampusMap3D() {
 
     // Re-anchor after a layout or orientation change. A landscape phone and
     // a portrait tablet both use a side panel, but need different home poses.
+    const sidePanelMql = window.matchMedia(SIDE_PANEL_QUERY);
+    const landscapeMql = window.matchMedia(LANDSCAPE_SIDE_QUERY);
+    let sidePanelQueryMatches = sidePanelMql.matches;
+    let landscapeQueryMatches = landscapeMql.matches;
+    const onSidePanelChange = (e: MediaQueryListEvent) => {
+      sidePanelQueryMatches = e.matches;
+      markersDirty = true;
+    };
+    const onLandscapeChange = (e: MediaQueryListEvent) => {
+      landscapeQueryMatches = e.matches;
+      markersDirty = true;
+    };
+    sidePanelMql.addEventListener('change', onSidePanelChange);
+    landscapeMql.addEventListener('change', onLandscapeChange);
+
+    let viewportSize = { width: container.clientWidth, height: container.clientHeight };
     let lastLayout = {
       width: window.innerWidth,
       height: window.innerHeight,
-      sidePanel: hasSidePanel(),
-      landscape: window.matchMedia(LANDSCAPE_SIDE_QUERY).matches,
+      sidePanel: sidePanelQueryMatches,
+      landscape: landscapeQueryMatches,
     };
     const onViewportResize = () => {
+      viewportSize = { width: container.clientWidth, height: container.clientHeight };
+      markersDirty = true;
       const nextLayout = {
         width: window.innerWidth,
         height: window.innerHeight,
-        sidePanel: hasSidePanel(),
-        landscape: window.matchMedia(LANDSCAPE_SIDE_QUERY).matches,
+        sidePanel: sidePanelQueryMatches,
+        landscape: landscapeQueryMatches,
       };
       const shouldReframe = nextLayout.sidePanel !== lastLayout.sidePanel ||
         nextLayout.landscape !== lastLayout.landscape ||
@@ -811,7 +831,7 @@ export default function CampusMap3D() {
     // Names and code pills are shown
     // only on the selected marker, keeping the unselected campus uncluttered.
     let lastProjection: {
-      pose: ReturnType<CampusSceneHandleV2['getPose']>;
+      poseVersion: number;
       width: number;
       height: number;
       safeLeft: number;
@@ -821,26 +841,23 @@ export default function CampusMap3D() {
     const frame = () => {
       const h = handleRef.current;
       if (!h) return;
-      const mapWidth = container.clientWidth;
-      const mapHeight = container.clientHeight;
+      const mapWidth = viewportSize.width;
+      const mapHeight = viewportSize.height;
       const state = useCampusStore.getState();
-      const sidePanel = hasSidePanel() && !state.browsePanelHidden;
+      const sidePanel = sidePanelQueryMatches && !state.browsePanelHidden;
       const panelRight = sidePanel
-        ? window.matchMedia(LANDSCAPE_SIDE_QUERY).matches
+        ? landscapeQueryMatches
           ? 8 + Math.min(360, mapWidth * 0.53)
           : 16 + Math.min(420, mapWidth * 0.42)
         : 0;
       const safeLeft = panelRight + 8;
-      const pose = h.getPose();
+      const poseVersion = h.getPoseVersion();
       const user = userPosRef.current;
       const userEl = userMarkerRef.current;
-      // Exact comparisons preserve even small camera movements. Rebuilds
-      // invalidate labels, coordinates and coincident-marker offsets; size,
-      // panel occlusion and geolocation can change with a stationary camera.
+      // Exact version checks preserve even small camera movements without
+      // allocating a pose object each frame.
       if (!markersDirty && lastProjection &&
-          pose.x === lastProjection.pose.x && pose.z === lastProjection.pose.z &&
-          pose.distance === lastProjection.pose.distance &&
-          pose.phi === lastProjection.pose.phi && pose.theta === lastProjection.pose.theta &&
+          poseVersion === lastProjection.poseVersion &&
           mapWidth === lastProjection.width && mapHeight === lastProjection.height &&
           safeLeft === lastProjection.safeLeft &&
           user === lastProjection.user && userEl === lastProjection.userEl) return;
@@ -859,6 +876,8 @@ export default function CampusMap3D() {
           if (!rec.hidden) {
             rec.el.style.display = 'none';
             rec.hidden = true;
+            rec.lastX = undefined;
+            rec.lastY = undefined;
           }
           continue;
         }
@@ -880,7 +899,13 @@ export default function CampusMap3D() {
           rec.el.style.display = '';
           rec.hidden = false;
         }
-        rec.el.style.transform = `translate3d(${x}px, ${p.y}px, 0)`;
+        const rx = Math.round(x * 2) / 2;
+        const ry = Math.round(p.y * 2) / 2;
+        if (rx !== rec.lastX || ry !== rec.lastY) {
+          rec.lastX = rx;
+          rec.lastY = ry;
+          rec.el.style.transform = `translate3d(${rx}px, ${ry}px, 0)`;
+        }
       }
       if (userEl) {
         if (!user) {
@@ -891,11 +916,13 @@ export default function CampusMap3D() {
             userEl.style.display = 'none';
           } else {
             userEl.style.display = '';
-            userEl.style.transform = `translate3d(${p.x}px, ${p.y}px, 0)`;
+            const rx = Math.round(p.x * 2) / 2;
+            const ry = Math.round(p.y * 2) / 2;
+            userEl.style.transform = `translate3d(${rx}px, ${ry}px, 0)`;
           }
         }
       }
-      lastProjection = { pose, width: mapWidth, height: mapHeight, safeLeft, user, userEl };
+      lastProjection = { poseVersion, width: mapWidth, height: mapHeight, safeLeft, user, userEl };
       markersDirty = false;
     };
 
@@ -994,7 +1021,7 @@ export default function CampusMap3D() {
                 Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) {
               press.valid = false;
             }
-            if (event.pointerType === 'mouse' && !press && event.timeStamp - lastHoverAt >= 80) {
+            if (event.pointerType === 'mouse' && !press && !h.isMoving() && event.timeStamp - lastHoverAt >= 80) {
               lastHoverAt = event.timeStamp;
               canvas.style.cursor = h.pickPlace(event.clientX, event.clientY) ? 'pointer' : 'grab';
             }
@@ -1087,6 +1114,8 @@ export default function CampusMap3D() {
       unsubscribe();
       window.clearInterval(sunThemeTimer);
       window.removeEventListener('resize', onViewportResize);
+      sidePanelMql.removeEventListener('change', onSidePanelChange);
+      landscapeMql.removeEventListener('change', onLandscapeChange);
       breakpointObserver.disconnect();
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityResync);

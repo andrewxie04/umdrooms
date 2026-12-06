@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildSceneGeometries, type CampusGeometries } from './geometry';
+import type { CampusGeometries } from './geometry';
 import type { Projection } from './projection';
 import type { CampusData } from './types';
 
@@ -40,7 +40,7 @@ function unpackGeometry(packed: PackedGeometry): THREE.BufferGeometry {
   return geometry;
 }
 
-export function packCampusGeometries(geoms: CampusGeometries): { packed: PackedCampusGeometries; transfer: ArrayBuffer[] } {
+export function packGeometryRecord<T extends object>(geoms: T): { packed: Packed<T>; transfer: ArrayBuffer[] } {
   const transfer = new Set<ArrayBuffer>();
   const packed = Object.fromEntries(Object.entries(geoms).map(([key, value]) => [
     key,
@@ -49,11 +49,11 @@ export function packCampusGeometries(geoms: CampusGeometries): { packed: PackedC
       : Array.isArray(value) && value[0] instanceof THREE.BufferGeometry
         ? (value as THREE.BufferGeometry[]).map((g) => packGeometry(g, transfer))
         : value,
-  ])) as PackedCampusGeometries;
+  ])) as Packed<T>;
   return { packed, transfer: [...transfer] };
 }
 
-export function unpackCampusGeometries(packed: PackedCampusGeometries): CampusGeometries {
+export function unpackGeometryRecord<T extends object>(packed: Packed<T>): T {
   return Object.fromEntries(Object.entries(packed).map(([key, value]) => [
     key,
     value && typeof value === 'object' && 'attributes' in value
@@ -61,7 +61,15 @@ export function unpackCampusGeometries(packed: PackedCampusGeometries): CampusGe
       : Array.isArray(value) && value[0] && typeof value[0] === 'object' && 'attributes' in value[0]
         ? (value as PackedGeometry[]).map(unpackGeometry)
         : value,
-  ])) as unknown as CampusGeometries;
+  ])) as unknown as T;
+}
+
+export function packCampusGeometries(geoms: CampusGeometries): { packed: PackedCampusGeometries; transfer: ArrayBuffer[] } {
+  return packGeometryRecord(geoms);
+}
+
+export function unpackCampusGeometries(packed: PackedCampusGeometries): CampusGeometries {
+  return unpackGeometryRecord(packed);
 }
 
 /**
@@ -79,6 +87,26 @@ export function startGeometryWorker(): Worker | null {
   }
 }
 
+async function runWorkerTask<T extends object>(
+  message: unknown,
+  worker: Worker | null,
+): Promise<T | null> {
+  if (!worker) return null;
+  try {
+    const packed = await new Promise<Packed<T>>((resolve, reject) => {
+      worker.onmessage = (event: MessageEvent<{ ok: true; packed: Packed<T> } | { ok: false; error: string }>) => {
+        if (event.data.ok) resolve(event.data.packed);
+        else reject(new Error(event.data.error));
+      };
+      worker.onerror = (event) => reject(new Error(event.message || 'Geometry worker failed'));
+      worker.postMessage(message);
+    });
+    return unpackGeometryRecord(packed);
+  } finally {
+    worker.terminate();
+  }
+}
+
 /** `worker` may be created early (startGeometryWorker) so its script loads
  *  while the campus data downloads; it is always terminated here. */
 export async function buildSceneGeometriesOffThread(
@@ -86,23 +114,30 @@ export async function buildSceneGeometriesOffThread(
   proj: Projection,
   worker: Worker | null = startGeometryWorker(),
 ): Promise<CampusGeometries> {
-  if (!worker) return buildSceneGeometries(data, proj);
   try {
-    try {
-      const packed = await new Promise<PackedCampusGeometries>((resolve, reject) => {
-        worker.onmessage = (event: MessageEvent<{ ok: true; packed: PackedCampusGeometries } | { ok: false; error: string }>) => {
-          if (event.data.ok) resolve(event.data.packed);
-          else reject(new Error(event.data.error));
-        };
-        worker.onerror = (event) => reject(new Error(event.message || 'Geometry worker failed'));
-        worker.postMessage(data);
-      });
-      return unpackCampusGeometries(packed);
-    } finally {
-      worker.terminate();
-    }
+    const offThread = await runWorkerTask<CampusGeometries>({ kind: 'campus', data }, worker);
+    if (offThread) return offThread;
   } catch (error) {
     console.warn('Building campus geometry on the main thread:', error);
-    return buildSceneGeometries(data, proj);
   }
+  const { buildSceneGeometries } = await import('./geometry');
+  return buildSceneGeometries(data, proj);
+}
+
+export async function buildSurroundingsGeometriesOffThread(
+  nearby: CampusData,
+  proj: Projection,
+  worker: Worker | null = startGeometryWorker(),
+): Promise<Record<string, THREE.BufferGeometry>> {
+  try {
+    const offThread = await runWorkerTask<Record<string, THREE.BufferGeometry>>(
+      { kind: 'surroundings', data: nearby },
+      worker,
+    );
+    if (offThread) return offThread;
+  } catch (error) {
+    console.warn('Building surroundings geometry on the main thread:', error);
+  }
+  const { buildSurroundingsGeometries } = await import('./geometry');
+  return buildSurroundingsGeometries(nearby, proj);
 }

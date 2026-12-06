@@ -102,3 +102,24 @@ it('bypasses cached copies on a forced refresh', async () => {
   expect(calls[1][0]).toBe(`/.netlify/functions/availability-building?date=2026-11-19&code=IRB&fresh=${Math.floor(Date.UTC(2026, 10, 19, 6, 5, 30) / 60000)}`);
   expect(calls[1][1]?.cache).toBe('no-store');
 });
+
+it('starts concurrent GET requests immediately without serializing on a probe', async () => {
+  vi.resetModules();
+  const { fetchAvailabilityForDate: fetchParallel } = await import('../availabilityData.js');
+  const buildings = ['AJC', 'ATL', 'IRB'].map((code) => ({
+    code, classrooms: [{ id: `${code} 100`, availability_times: [] }],
+  }));
+  const started: string[] = [];
+  const resolvers: Array<() => void> = [];
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    started.push(new URL(url, 'http://localhost').searchParams.get('code')!);
+    return new Promise((resolve) => {
+      resolvers.push(() => resolve({ ok: true, status: 200, json: async () => buildings[0] }));
+    });
+  }));
+
+  const pending = fetchParallel(buildings, '2026-11-19', { concurrency: 3 });
+  await vi.waitFor(() => expect(started).toHaveLength(3));
+  for (const resolve of resolvers) resolve();
+  await pending;
+});

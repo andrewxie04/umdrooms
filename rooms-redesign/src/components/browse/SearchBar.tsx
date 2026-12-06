@@ -2,7 +2,7 @@
 // dining, parking, and residence halls. Keyboard navigable (arrows / enter / esc).
 // Writes the raw query to the store so BuildingList can react to it too.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, CarFront, Clock3, DoorOpen, House, Search, UtensilsCrossed, X } from 'lucide-react';
 import { useCampusStore } from '@/lib/store';
 import { useExpandMobileSheet } from '@/components/shell/MobileSheetContext';
@@ -88,11 +88,12 @@ export function SearchBar() {
   const expandMobileSheet = useExpandMobileSheet();
 
   const [open, setOpen] = useState(false);
-  const [activeResult, setActiveResult] = useState({ query: searchQuery, index: 0 });
-  const activeIndex = activeResult.query === searchQuery ? activeResult.index : 0;
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [activeResult, setActiveResult] = useState({ query: deferredSearchQuery, index: 0 });
+  const activeIndex = activeResult.query === deferredSearchQuery ? activeResult.index : 0;
   const setActiveIndex = (next: number | ((previous: number) => number)) => {
     setActiveResult({
-      query: searchQuery,
+      query: deferredSearchQuery,
       index: typeof next === 'function' ? next(activeIndex) : next,
     });
   };
@@ -102,7 +103,7 @@ export function SearchBar() {
   const ready = loadingStatus === 'ready';
 
   const { buildingResults, residenceResults, placeResults, mapResults, roomResults, flatResults } = useMemo(() => {
-    const normalized = normalizeSearchText(searchQuery);
+    const normalized = normalizeSearchText(deferredSearchQuery);
     if (!normalized || !ready) {
       return { buildingResults: [] as BuildingResult[], residenceResults: [] as ResidenceResult[], placeResults: [] as PlaceResult[], mapResults: [] as MapBuildingResult[], roomResults: [] as RoomResult[], flatResults: [] as SearchResult[] };
     }
@@ -175,7 +176,7 @@ export function SearchBar() {
       roomResults: rResults,
       flatResults: [...suggestedBuildings, ...suggestedResidences, ...suggestedPlaces, ...suggestedMap, ...rResults] as SearchResult[],
     };
-  }, [buildings, dining, parking, searchQuery, activeDateKey, ready, hasSidePanel]);
+  }, [buildings, dining, parking, deferredSearchQuery, activeDateKey, ready, hasSidePanel]);
 
   // Close the dropdown on outside pointer down.
   useEffect(() => {

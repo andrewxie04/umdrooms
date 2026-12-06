@@ -228,5 +228,25 @@ describe('availability.js pure functions', () => {
       const hours = getAvailableForHours(room, current);
       expect(hours).toBe(4);
     });
+
+    it('matches getAvailableUntil and getAvailableForHours across room types in getRoomRenderState', () => {
+      const current = new Date('2026-10-14T10:15:00-04:00');
+      const rooms = [
+        { availability_times: [{ date: '2026-10-14', time_start: 14, time_end: 16, status: 1 }] },
+        { availability_times: [{ date: '2026-10-14', time_start: 10, time_end: 11, status: 1 }] },
+        { source: 'libcal', libcal: { available_blocks: [{ date: '2026-10-14', time_start: 10, time_end: 11.5 }] } },
+        { source: 'supplemental', supplemental: { hours: { type: 'weekday-window', start: 8, end: 18 } }, availability_times: [] },
+      ];
+      for (const room of rooms) {
+        const state = getRoomRenderState(room, { startTime: current, isNow: true });
+        expect(state.availableHours).toBeCloseTo(getAvailableForHours(room, current), 6);
+        expect(state.availableUntil).toBe(getAvailableUntil(room, current));
+      }
+      const closedTime = new Date('2026-10-14T23:00:00-04:00');
+      const closedState = getRoomRenderState(rooms[0], { startTime: closedTime, isNow: true });
+      expect(closedState.rawStatus).toBe('Closed');
+      expect(closedState.availableHours).toBe(0);
+      expect(closedState.availableUntil).toBeNull();
+    });
   });
 });

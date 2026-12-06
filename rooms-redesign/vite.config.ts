@@ -5,9 +5,13 @@ import { inspectAttr } from 'kimi-plugin-inspect-react'
 import { localFunctions } from './vite-local-functions'
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   base: './',
-  plugins: [inspectAttr(), react(), localFunctions((process.env.LOCAL_FUNCTIONS || '').split(',').filter(Boolean))],
+  plugins: [
+    command === 'serve' ? inspectAttr() : null,
+    react(),
+    localFunctions((process.env.LOCAL_FUNCTIONS || '').split(',').filter(Boolean)),
+  ].filter(Boolean),
   server: {
     port: 3000,
     // Dev-only: real room/schedule data. The Netlify functions don't exist in
@@ -27,4 +31,4 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
-});
+}));

@@ -5,7 +5,7 @@ import { prefetchIribeInterior } from '@/components/interior/prefetch';
 // navigate actions, then the building's full room list, available-first, each
 // row expandable to a RoomTimeline. Reads the campus store directly (no props).
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ChevronLeft, Footprints, MapPin, Navigation, RefreshCw, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useCampusStore } from '@/lib/store';
@@ -82,6 +82,28 @@ export function BuildingDetail() {
     sortedRooms.length >= 12 && availableRooms.length > 0 && availableRooms.length < sortedRooms.length;
   const onlyAvailable = canFilterAvailable && availabilityFilter.key === availabilityFilterKey && availabilityFilter.enabled;
   const visibleRooms = onlyAvailable ? availableRooms : sortedRooms;
+
+  const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
+  const handleToggleRoomExpand = useCallback(
+    (roomId: string) => setRoomExpansion(expansionKey, expandedRoomId === roomId ? null : roomId),
+    [setRoomExpansion, expansionKey, expandedRoomId]
+  );
+  const handleToggleRoomFavorite = useCallback(
+    (roomId: string) => {
+      if (!buildingCode) return;
+      playToggleHaptic();
+      toggleFavorite(roomFavKey(buildingCode, roomId));
+    },
+    [buildingCode, toggleFavorite]
+  );
+  const handleBookRoom = useCallback(
+    (roomId: string) => {
+      if (!buildingCode) return;
+      playSelectionHaptic();
+      select({ kind: 'room', id: roomSelectionId(buildingCode, roomId) });
+    },
+    [buildingCode, select]
+  );
 
   if (!resolved) {
     return (
@@ -250,18 +272,10 @@ export function BuildingDetail() {
                 buildingName={building.name}
                 expanded={expandedRoomId === room.id}
                 selected={selectedRoom?.id === room.id}
-                isFavorite={favorites.includes(roomFavKey(building.code, room.id))}
-                onToggleExpand={() =>
-                  setRoomExpansion(expansionKey, expandedRoomId === room.id ? null : room.id)
-                }
-                onToggleFavorite={() => {
-                  playToggleHaptic();
-                  toggleFavorite(roomFavKey(building.code, room.id));
-                }}
-                onBook={() => {
-                  playSelectionHaptic();
-                  select({ kind: 'room', id: roomSelectionId(building.code, room.id) });
-                }}
+                isFavorite={favoriteSet.has(roomFavKey(building.code, room.id))}
+                onToggleExpand={handleToggleRoomExpand}
+                onToggleFavorite={handleToggleRoomFavorite}
+                onBook={handleBookRoom}
               />
             ))
           )}

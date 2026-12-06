@@ -3,6 +3,11 @@ const LIBCAL_ALLSPACES_URL = `${LIBCAL_BASE_URL}/allspaces`;
 const LIBCAL_GRID_URL = `${LIBCAL_BASE_URL}/spaces/availability/grid`;
 const REQUEST_TIMEOUT_MS = 15000;
 const PAGE_SIZE = 200;
+const RESOURCES_TTL_MS = 30 * 60 * 1000;
+
+let cachedResources = null;
+let cachedResourcesAt = 0;
+let resourcesInFlight = null;
 
 const LOCATION_METADATA = {
   2552: {
@@ -35,12 +40,21 @@ const LOCATION_METADATA = {
   },
 };
 
-function json(statusCode, body) {
+const LOCATION_IDS = Object.keys(LOCATION_METADATA).map(Number);
+
+const CACHEABLE_HEADERS = {
+  'Cache-Control': 'public, max-age=20',
+  'Netlify-CDN-Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60',
+  'Netlify-Vary': 'query=date|fresh',
+};
+
+function json(statusCode, body, extraHeaders = {}) {
   return {
     statusCode,
     headers: {
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store',
+      ...extraHeaders,
     },
     body: JSON.stringify(body),
   };
@@ -259,14 +273,26 @@ function inferRoomType(resource) {
 
 function buildLibraryBuildings(resources, slotsByLocation) {
   const groupedBuildings = new Map();
+  const indexedByLocation = new Map();
+  for (const [lid, locationSlots] of slotsByLocation.entries()) {
+    const byItemId = new Map();
+    for (const slot of locationSlots || []) {
+      if (slot.className) continue;
+      const itemId = Number(slot.itemId);
+      let list = byItemId.get(itemId);
+      if (!list) {
+        list = [];
+        byItemId.set(itemId, list);
+      }
+      list.push(slot);
+    }
+    indexedByLocation.set(lid, byItemId);
+  }
 
   for (const resource of resources) {
     const locationMeta = LOCATION_METADATA[resource.lid];
     const buildingKey = locationMeta.code;
-    const locationSlots = slotsByLocation.get(resource.lid) || [];
-    const roomSlots = locationSlots.filter(
-      (slot) => Number(slot.itemId) === resource.eid && !slot.className
-    );
+    const roomSlots = indexedByLocation.get(resource.lid)?.get(resource.eid) || [];
     const availableBlocks = mergeAvailableBlocks(roomSlots);
     const bookedEvents = buildBookedEventsFromAvailableBlocks(availableBlocks);
 
@@ -306,16 +332,43 @@ function buildLibraryBuildings(resources, slotsByLocation) {
   return Array.from(groupedBuildings.values());
 }
 
+async function getLibCalResources() {
+  if (cachedResources && Date.now() - cachedResourcesAt < RESOURCES_TTL_MS) {
+    return cachedResources;
+  }
+  if (!resourcesInFlight) {
+    resourcesInFlight = fetchWithTimeout(LIBCAL_ALLSPACES_URL)
+      .then(async (htmlResponse) => {
+        if (!htmlResponse.ok) {
+          throw new Error(`LibCal allspaces returned HTTP ${htmlResponse.status}`);
+        }
+        const html = await htmlResponse.text();
+        const resources = parseLibCalResources(html);
+        cachedResources = resources;
+        cachedResourcesAt = Date.now();
+        return resources;
+      })
+      .finally(() => {
+        resourcesInFlight = null;
+      });
+  }
+  return resourcesInFlight;
+}
+
 exports.handler = async (event) => {
-  if (event.httpMethod !== 'POST') {
+  if (event.httpMethod !== 'POST' && event.httpMethod !== 'GET') {
     return json(405, { error: 'Method not allowed' });
   }
 
   let payload;
-  try {
-    payload = JSON.parse(event.body || '{}');
-  } catch (_) {
-    return badRequest('Invalid JSON body');
+  if (event.httpMethod === 'GET') {
+    payload = { date: event.queryStringParameters?.date };
+  } else {
+    try {
+      payload = JSON.parse(event.body || '{}');
+    } catch (_) {
+      return badRequest('Invalid JSON body');
+    }
   }
 
   const { date } = payload || {};
@@ -324,30 +377,37 @@ exports.handler = async (event) => {
   }
 
   try {
-    const htmlResponse = await fetchWithTimeout(LIBCAL_ALLSPACES_URL);
-    if (!htmlResponse.ok) {
-      throw new Error(`LibCal allspaces returned HTTP ${htmlResponse.status}`);
-    }
-
-    const html = await htmlResponse.text();
-    const resources = parseLibCalResources(html);
-    const locationIds = [...new Set(resources.map((resource) => resource.lid))];
-    const slotsByLocation = new Map();
-
-    await Promise.all(
-      locationIds.map(async (lid) => {
+    const [resources, ...locationEntries] = await Promise.all([
+      getLibCalResources(),
+      ...LOCATION_IDS.map(async (lid) => {
         const result = await fetchLocationSlots(lid, date);
-        slotsByLocation.set(lid, Array.isArray(result.slots) ? result.slots : []);
-      })
-    );
+        return [lid, Array.isArray(result.slots) ? result.slots : []];
+      }),
+    ]);
 
-    return json(200, {
-      buildings: buildLibraryBuildings(resources, slotsByLocation),
-    });
+    const slotsByLocation = new Map(locationEntries);
+
+    return json(
+      200,
+      {
+        buildings: buildLibraryBuildings(resources, slotsByLocation),
+      },
+      event.httpMethod === 'GET' ? CACHEABLE_HEADERS : {},
+    );
   } catch (error) {
     return json(502, {
       error: 'Failed to fetch library study room availability',
       details: error.message,
     });
   }
+};
+
+module.exports.__test = {
+  parseLibCalResources,
+  buildLibraryBuildings,
+  clearResourcesCache: () => {
+    cachedResources = null;
+    cachedResourcesAt = 0;
+    resourcesInFlight = null;
+  },
 };

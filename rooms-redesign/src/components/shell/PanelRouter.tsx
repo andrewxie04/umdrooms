@@ -25,9 +25,13 @@ import {
 
 export function PanelRouter() {
   const selected = useCampusStore((s) => s.selected);
-  const buildings = useCampusStore((s) => s.buildings);
   const legendOpen = useCampusStore((s) => s.legendOpen);
   const favoritesOpen = useCampusStore((s) => s.favoritesOpen);
+  const isSelectedLibCalRoom = useCampusStore((s) =>
+    s.selected?.kind === 'room'
+      ? resolveBuildingSelection(s.buildings, s.selected)?.room?.raw?.source === 'libcal'
+      : false
+  );
 
   if (legendOpen) return <LegendSheet />;
   if (favoritesOpen) return <FavoritesView />;
@@ -35,10 +39,7 @@ export function PanelRouter() {
   if (selected?.kind === 'parking') return <ParkingPanel />;
   if (selected?.kind === 'residence') return <ResidencePanel />;
   if (selected?.kind === 'map-building') return <MapBuildingPanel />;
-  if (selected?.kind === 'room') {
-    const resolved = resolveBuildingSelection(buildings, selected);
-    if (resolved?.room?.raw?.source === 'libcal') return <LibraryBookingSheet />;
-  }
+  if (isSelectedLibCalRoom) return <LibraryBookingSheet />;
   return <BrowsePanel />;
 }
 
