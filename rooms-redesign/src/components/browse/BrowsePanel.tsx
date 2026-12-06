@@ -7,6 +7,7 @@
 // search / tabs / filter chrome would otherwise eat most of the panel height
 // and leave a sliver for the rooms list. Back restores the browse chrome.
 
+import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { APPLE_SPRING } from '@/lib/motion';
@@ -22,8 +23,10 @@ export function BrowsePanel() {
   const loading = useCampusStore((s) => s.loading);
   const selected = useCampusStore((s) => s.selected);
   const init = useCampusStore((s) => s.init);
+  const [listScrolled, setListScrolled] = useState(false);
 
   const showDetail = selected?.kind === 'building' || selected?.kind === 'room';
+  const collapsed = listScrolled && !showDetail;
 
   return (
     <AnimatePresence mode="popLayout" initial={false}>
@@ -47,7 +50,7 @@ export function BrowsePanel() {
           transition={APPLE_SPRING}
           className="flex min-h-0 flex-1 flex-col"
         >
-          <AppHeader />
+          <AppHeader collapsed={collapsed} />
           {loading.status === 'error' ? (
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-12 text-center">
               <span className="flex size-10 items-center justify-center rounded-full bg-destructive/10">
@@ -66,7 +69,7 @@ export function BrowsePanel() {
             <>
               <SearchBar />
               <ModeTabs />
-              {showDetail ? <BuildingDetail /> : <BuildingList />}
+              {showDetail ? <BuildingDetail /> : <BuildingList onScrolledChange={setListScrolled} />}
             </>
           )}
         </motion.div>

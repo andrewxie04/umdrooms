@@ -42,7 +42,7 @@ const INITIAL_DISTANCE = 2600 * Math.pow(2, 15 - HOME_VIEW.zoom);
 const INITIAL_PHI = THREE.MathUtils.degToRad(90 - HOME_VIEW.pitch);
 const INITIAL_THETA = THREE.MathUtils.degToRad(HOME_VIEW.bearing);
 const PULSE_PERIOD_MS = 1600;
-const PULSE_COLOR = 0x007aff; // Apple System Blue
+const PULSE_COLOR = 0x0088ff; // macOS System Blue
 const PULSE_Y = 0.7;
 /** Parking-lot highlight plates float above the road tier (roads sit at 0.4)
  * so road-covered parking lanes still show their highlight. */
@@ -828,8 +828,8 @@ export async function createCampusScene(
   // because we own the geometry now — mapbox fill-extrusion could never do
   // per-building 3D highlighting.
   const highlightMat = new THREE.MeshLambertMaterial({
-    color: 0x007aff, // Apple System Blue
-    emissive: new THREE.Color(0x007aff),
+    color: 0x0088ff, // macOS System Blue
+    emissive: new THREE.Color(0x0088ff),
     emissiveIntensity: 0.2,
     transparent: true,
     // The translucent selection shell should never write a solid depth

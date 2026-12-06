@@ -287,7 +287,7 @@ const initialTimePreference = loadTimePreference();
 const initialDarkMode = initialTimePreference === 'night' ||
   (initialTimePreference === 'auto' && computeSunPosition(new Date()).elevation < -1);
 
-const ALL_OVERLAYS: OverlayKind[] = ['classrooms', 'library', 'dining', 'parking'];
+const DEFAULT_OVERLAYS: OverlayKind[] = ['classrooms', 'library'];
 
 function loadOverlays(): OverlayKind[] {
   const saved = safeStorageGet('mapVisibility');
@@ -305,7 +305,7 @@ function loadOverlays(): OverlayKind[] {
       /* corrupted */
     }
   }
-  return [...ALL_OVERLAYS];
+  return [...DEFAULT_OVERLAYS];
 }
 
 function persistOverlays(overlays: OverlayKind[]): void {

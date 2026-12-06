@@ -250,9 +250,9 @@ export function SearchBar() {
     && (hasSidePanel || flatResults.length > 0);
 
   return (
-    <div ref={rootRef} className={cn('relative shrink-0 px-4 pt-3 sm:px-5', !hasSidePanel && '!pt-2.5', isLandscapeSidePanel && '!px-3 !pt-2')}>
+    <div ref={rootRef} className={cn('relative shrink-0 px-3 pt-1.5 sm:px-3.5', !hasSidePanel && '!pt-2', isLandscapeSidePanel && '!px-3 !pt-1.5')}>
       <div className="relative">
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" strokeWidth={1.85} />
         <input
           type="text"
           value={searchQuery}
@@ -274,7 +274,7 @@ export function SearchBar() {
           aria-activedescendant={
             showDropdown && flatResults[activeIndex] ? `search-result-${activeIndex}` : undefined
           }
-          className="apple-recessed h-9 w-full rounded-full pl-9 pr-10 text-base text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground/75 focus:border-primary/50 focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60 sm:h-9 sm:text-[13.5px]"
+          className="apple-recessed h-9 w-full rounded-full pl-8 pr-9 text-base text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground/80 focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60 sm:h-[30px] sm:text-[13px] sm:leading-[16px] sm:tracking-[-0.006em]"
         />
         {searchQuery && (
           <button
@@ -284,9 +284,11 @@ export function SearchBar() {
               setSearchQuery('');
               setOpen(false);
             }}
-            className="absolute right-1 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground"
+            className="group absolute right-1 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-primary"
           >
-            <X className="size-3.5" />
+            <span className="inline-flex size-4 items-center justify-center rounded-full bg-foreground/25 text-background transition-colors group-hover:bg-foreground/40">
+              <X className="size-2.5" strokeWidth={2.5} aria-hidden />
+            </span>
           </button>
         )}
       </div>
@@ -302,7 +304,7 @@ export function SearchBar() {
             exit={{ opacity: 0, y: -4, scale: 0.98 }}
             transition={APPLE_SPRING_QUICK}
             className={cn(
-              'apple-glass-hud absolute inset-x-4 top-full z-30 mt-2 max-h-80 overflow-y-auto rounded-2xl p-1.5 sm:inset-x-5',
+              'apple-glass-hud absolute inset-x-3 top-full z-30 mt-2 max-h-80 overflow-y-auto rounded-[16px] p-[5px] sm:inset-x-3.5',
               isLandscapeSidePanel && '!inset-x-3 !max-h-[calc(100dvh-9.5rem)]',
             )}
           >

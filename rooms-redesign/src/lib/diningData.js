@@ -390,7 +390,7 @@ export function getDiningStatusMarkerColor(status) {
     case 'Opening Soon':
       return '#FFCC00';
     default:
-      return '#FF3B30';
+      return '#FF383C';
   }
 }
 

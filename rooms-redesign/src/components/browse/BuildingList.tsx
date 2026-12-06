@@ -3,8 +3,8 @@
 // favorite stars with a pinned favorites section, and skeleton rows while the
 // initial data load is in flight.
 
-import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { Building2, CarFront, ChevronRight, House, RefreshCw, Star, UtensilsCrossed } from 'lucide-react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Building2, CarFront, ChevronDown, ChevronRight, House, RefreshCw, Star, UtensilsCrossed } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useCampusStore } from '@/lib/store';
 import { RESIDENCE_HALLS } from '@/lib/residenceHalls';
@@ -34,12 +34,14 @@ const BuildingRow = memo(function BuildingRow({
   building,
   isFavorite,
   roomCountLabel,
+  compact = false,
   onOpen,
   onToggleFavorite,
 }: {
   building: BuildingEntry;
   isFavorite: boolean;
   roomCountLabel: string;
+  compact?: boolean;
   onOpen: (building: BuildingEntry) => void;
   onToggleFavorite: (code: string) => void;
 }) {
@@ -47,33 +49,47 @@ const BuildingRow = memo(function BuildingRow({
   // (room totals, data issues) stay as written.
   const match = /^(\d+)\/(\d+) available$/.exec(roomCountLabel);
   const counts = match ? { free: Number(match[1]), total: Number(match[2]) } : null;
+  const hideStatusText = counts != null && (building.status === 'available' || building.status === 'unavailable');
   return (
     <div
-      className="rooms-list-row group relative flex w-full items-center gap-2.5 rounded-[12px] px-2.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.045] dark:hover:bg-white/[0.065]"
+      className={cn(
+        'rooms-list-row group relative flex w-full select-none items-center gap-2.5 rounded-[10px] px-2 text-left transition-[colors,opacity] hover:bg-foreground/[0.045] active:bg-foreground/[0.08] dark:hover:bg-white/[0.065] dark:active:bg-white/[0.10]',
+        compact ? 'py-[5px] opacity-68 hover:opacity-100' : 'py-[7px]',
+      )}
     >
       <button
         type="button"
         onClick={() => onOpen(building)}
         aria-label={`Open ${building.name}. ${building.dataIssue ? 'Limited data' : STATUS_LABEL[building.status]}. ${roomCountLabel}`}
-        className="absolute inset-0 cursor-pointer rounded-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="absolute inset-0 cursor-pointer rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
       />
-      <span className="apple-recessed pointer-events-none flex size-9 shrink-0 items-center justify-center rounded-[10px] text-[10.5px] font-semibold tracking-[0.04em] text-muted-foreground transition-colors group-hover:text-foreground" aria-hidden>
+      <span
+        className={cn(
+          'apple-recessed mac-caption pointer-events-none flex shrink-0 items-center justify-center rounded-[8px] font-semibold tabular-nums text-muted-foreground transition-colors group-hover:text-foreground',
+          compact ? 'size-7' : 'size-8',
+        )}
+        aria-hidden
+      >
         {building.code.slice(0, 3)}
       </span>
       <span className="pointer-events-none min-w-0 flex-1">
-        <span className="line-clamp-2 text-[13.5px] font-semibold leading-snug text-foreground">{building.name}</span>
-        <span className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
+        <span className={cn('mac-headline line-clamp-2 text-foreground', compact && 'font-medium')}>{building.name}</span>
+        <span className="mac-subhead mt-0.5 flex items-center gap-1.5 truncate text-muted-foreground">
           <span className={cn('size-1.5 shrink-0 rounded-full', STATUS_DOT_CLASS[building.status])} aria-hidden />
-          <span className={cn('shrink-0 font-medium', !building.dataIssue && STATUS_TEXT_CLASS[building.status])}>
-            {building.dataIssue ? 'Limited data' : STATUS_LABEL[building.status]}
-          </span>
+          {!hideStatusText && (
+            <span className={cn('shrink-0 font-medium', !building.dataIssue && STATUS_TEXT_CLASS[building.status])}>
+              {building.dataIssue ? 'Limited data' : STATUS_LABEL[building.status]}
+            </span>
+          )}
           {counts ? (
             <>
-              <span aria-hidden className="text-muted-foreground/45">·</span>
+              {!hideStatusText && <span aria-hidden className="text-muted-foreground/45">·</span>}
               <span className="shrink-0 tabular-nums">{counts.free} of {counts.total} free</span>
-              <span aria-hidden className="ml-0.5 h-[3.5px] w-10 shrink-0 overflow-hidden rounded-full bg-foreground/[0.08] dark:bg-white/[0.10]">
-                <span className={cn('block h-full rounded-full', STATUS_DOT_CLASS[building.status])} style={{ width: `${Math.max(8, Math.round((counts.free / Math.max(1, counts.total)) * 100))}%` }} />
-              </span>
+              {counts.free > 0 && (
+                <span aria-hidden className="ml-0.5 h-[3px] w-10 shrink-0 overflow-hidden rounded-full bg-foreground/[0.08] dark:bg-white/[0.10]">
+                  <span className={cn('block h-full rounded-full', STATUS_DOT_CLASS[building.status])} style={{ width: `${Math.max(8, Math.round((counts.free / Math.max(1, counts.total)) * 100))}%` }} />
+                </span>
+              )}
             </>
           ) : (
             <span className="truncate"><span aria-hidden className="text-muted-foreground/45">· </span>{roomCountLabel}</span>
@@ -86,18 +102,20 @@ const BuildingRow = memo(function BuildingRow({
         aria-pressed={isFavorite}
         onClick={() => onToggleFavorite(building.code)}
         className={cn(
-          'relative z-10 inline-flex size-9 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
-          isFavorite ? 'text-status-opening-soon' : 'text-muted-foreground/45 hover:text-muted-foreground'
+          'relative z-10 inline-flex size-8 shrink-0 items-center justify-center rounded-full transition-[colors,opacity] hover:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+          isFavorite
+            ? 'text-status-opening-soon'
+            : 'text-muted-foreground/45 hover:text-muted-foreground sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100'
         )}
       >
-        <Star className={cn('size-3.5', isFavorite && 'fill-current')} />
+        <Star className={cn('size-3.5', isFavorite && 'fill-current')} strokeWidth={1.65} />
       </button>
-      <ChevronRight className="pointer-events-none size-3.5 shrink-0 text-muted-foreground/45 transition-transform group-hover:translate-x-0.5 group-hover:text-muted-foreground" aria-hidden />
+      <ChevronRight className="pointer-events-none size-3 shrink-0 text-muted-foreground/45 transition-[transform,opacity] group-hover:translate-x-0.5 group-hover:text-muted-foreground sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100" strokeWidth={2.0} aria-hidden />
     </div>
   );
 });
 
-export function BuildingList() {
+export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolled: boolean) => void }) {
   const isLandscapeSidePanel = useMediaQuery(LANDSCAPE_SIDE_QUERY);
   const hasSidePanel = useMediaQuery(SIDE_PANEL_QUERY);
   const buildings = useCampusStore((s) => s.buildings);
@@ -113,6 +131,16 @@ export function BuildingList() {
   const libcalStatus = useCampusStore((s) => s.libcalStatus);
   const retryLibCal = useCampusStore((s) => s.retryLibCal);
   const dayFetchStatus = useCampusStore((s) => s.dayFetch.status);
+  const dayFetchUpdatedAt = useCampusStore((s) => s.dayFetch.updatedAt);
+  const refreshDayData = useCampusStore((s) => s.refreshDayData);
+
+  const scrolledRef = useRef(false);
+  const [closedExpandedOverride, setClosedExpandedOverride] = useState<boolean | null>(null);
+  useEffect(() => {
+    return () => {
+      if (scrolledRef.current) onScrolledChange?.(false);
+    };
+  }, [onScrolledChange]);
 
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const normalizedQuery = normalizeSearchText(deferredSearchQuery);
@@ -236,8 +264,34 @@ export function BuildingList() {
     libcalStatus === 'ready' && dayFetchStatus === 'ready' &&
     (isEmpty || nothingOpen) ? campusClosed : null;
 
+  const groupUnavailable = !searching && viewMode !== 'all';
+  const openOtherBuildings = groupUnavailable
+    ? otherBuildings.filter((b) => b.status !== 'unavailable')
+    : otherBuildings;
+  const closedOtherBuildings = groupUnavailable
+    ? otherBuildings.filter((b) => b.status === 'unavailable')
+    : [];
+  const autoExpandClosed = openOtherBuildings.length + favoriteBuildings.length < 4;
+  const closedExpanded = closedExpandedOverride ?? autoExpandClosed;
+
+  const showFreshnessFooter = viewMode === 'now' && dayFetchStatus === 'ready' && typeof dayFetchUpdatedAt === 'number';
+  const checkedTime = showFreshnessFooter
+    ? new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit',
+    }).format(dayFetchUpdatedAt)
+    : '';
+
   return (
-    <div className={cn('rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-4 pt-2 sm:px-3', isLandscapeSidePanel && '!px-2 !pt-1')}>
+    <div
+      onScroll={(event) => {
+        const nextScrolled = event.currentTarget.scrollTop > 24;
+        if (nextScrolled !== scrolledRef.current) {
+          scrolledRef.current = nextScrolled;
+          onScrolledChange?.(nextScrolled);
+        }
+      }}
+      className={cn('rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-4 pt-2 sm:px-2.5', isLandscapeSidePanel && '!px-2 !pt-1')}
+    >
       {libcalStatus === 'error' && (
         <div role="status" className="mb-3 flex items-center gap-3 rounded-xl border border-status-opening-soon/30 bg-status-opening-soon/10 px-3 py-2.5 text-xs text-foreground">
           <p className="min-w-0 flex-1">Library study-room counts are temporarily unavailable.</p>
@@ -386,16 +440,16 @@ export function BuildingList() {
             </section>
           )}
           {favoriteBuildings.length + otherBuildings.length > 0 && (
-            <div className="flex items-center justify-between px-2.5 pb-1.5 pt-1.5">
-              <h2 className="text-[11px] font-semibold text-muted-foreground">Buildings</h2>
-              <span className="text-[11px] font-medium tabular-nums text-muted-foreground/75">
+            <div className="flex items-center justify-between px-2 pb-1.5 pt-1.5">
+              <h2 className="mac-section-header text-muted-foreground">Buildings</h2>
+              <span className="mac-subhead font-medium tabular-nums text-muted-foreground/75">
                 {favoriteBuildings.length + otherBuildings.length} shown
               </span>
             </div>
           )}
           {favoriteBuildings.length > 0 && (
             <section className="mb-3">
-              <p className="px-2.5 pb-1 pt-1 text-[10.5px] font-semibold text-muted-foreground">
+              <p className="mac-section-header px-2 pb-1 pt-1 text-muted-foreground">
                 Favorites
               </p>
               <div className="space-y-0.5">
@@ -413,7 +467,7 @@ export function BuildingList() {
             </section>
           )}
           <div className="space-y-0.5">
-            {otherBuildings.map((building) => (
+            {openOtherBuildings.map((building) => (
               <BuildingRow
                 key={building.code}
                 building={building}
@@ -424,6 +478,49 @@ export function BuildingList() {
               />
             ))}
           </div>
+          {closedOtherBuildings.length > 0 && (
+            <section className="mt-2.5">
+              <button
+                type="button"
+                onClick={() => setClosedExpandedOverride(!closedExpanded)}
+                aria-expanded={closedExpanded}
+                className="mac-section-header flex w-full items-center justify-between rounded-[10px] px-2 py-1.5 text-muted-foreground/85 transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
+              >
+                <span>Unavailable · {closedOtherBuildings.length}</span>
+                <ChevronDown className={cn('size-3.5 transition-transform duration-200', closedExpanded && 'rotate-180')} strokeWidth={1.8} aria-hidden />
+              </button>
+              {closedExpanded && (
+                <div className="mt-0.5 space-y-0.5">
+                  {closedOtherBuildings.map((building) => (
+                    <BuildingRow
+                      key={building.code}
+                      building={building}
+                      compact
+                      isFavorite={favoriteSet.has(buildingFavKey(building.code))}
+                      roomCountLabel={countLabel(building)}
+                      onOpen={openBuilding}
+                      onToggleFavorite={onToggleFavorite}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+          {showFreshnessFooter && (
+            <div className="mt-3 flex items-center justify-center gap-1.5 px-2.5 pt-1 text-[11px] text-muted-foreground/75">
+              <span>Checked <time dateTime={new Date(dayFetchUpdatedAt!).toISOString()}>{checkedTime}</time></span>
+              <span aria-hidden>·</span>
+              <button
+                type="button"
+                onClick={refreshDayData}
+                aria-label="Refresh classroom availability"
+                className="inline-flex items-center gap-1 font-medium text-primary/85 transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                <RefreshCw className="size-2.5" aria-hidden />
+                Refresh
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>

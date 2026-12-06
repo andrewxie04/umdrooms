@@ -5,7 +5,7 @@ import { prefetchIribeInterior } from '@/components/interior/prefetch';
 // navigate actions, then the building's full room list, available-first, each
 // row expandable to a RoomTimeline. Reads the campus store directly (no props).
 
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ChevronLeft, Footprints, MapPin, Navigation, RefreshCw, Star } from 'lucide-react';
 import { APPLE_SPRING_QUICK } from '@/lib/motion';
@@ -56,6 +56,11 @@ export function BuildingDetail() {
 
   const buildingCode = resolved?.building.code ?? null;
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [detailScrolledState, setDetailScrolledState] = useState<{ code: string | null; scrolled: boolean }>({
+    code: buildingCode,
+    scrolled: false,
+  });
+  const detailScrolled = detailScrolledState.code === buildingCode && detailScrolledState.scrolled;
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [buildingCode]);
@@ -135,10 +140,29 @@ export function BuildingDetail() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Only navigation stays fixed; building details scroll with the rooms. */}
-      <div className="apple-hairline shrink-0 border-b px-3.5 py-2.5 sm:px-4">
+      <div className="apple-hairline shrink-0 border-b px-3 py-2 sm:px-3.5">
         <div className="flex items-center justify-between gap-2">
           <BackRow onBack={clearSelection} />
-          <div className="flex shrink-0 items-center gap-1.5">
+          <span
+            aria-hidden={!detailScrolled}
+            className={cn(
+              'mac-headline min-w-0 flex-1 truncate text-center text-foreground transition-opacity duration-150',
+              detailScrolled ? 'opacity-100' : 'pointer-events-none opacity-0',
+            )}
+          >
+            {building.name}
+          </span>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => focusPlaceOnMap(building.lat, building.lng, selectedRoomId ? 18.2 : 18)}
+              aria-label={`View ${building.name} on 3D map`}
+              title="View on 3D map"
+              className="apple-recessed size-7 rounded-full text-foreground/80 hover:bg-foreground/[0.08] hover:text-primary"
+            >
+              <MapPin className="size-3.5" strokeWidth={1.65} />
+            </Button>
             <Button
               variant="ghost"
               size="icon-sm"
@@ -149,11 +173,11 @@ export function BuildingDetail() {
               aria-label={isFavorite ? `Remove ${building.name} from favorites` : `Add ${building.name} to favorites`}
               aria-pressed={isFavorite}
               title={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
-              className={cn('apple-recessed size-8 rounded-full hover:bg-foreground/[0.08]', isFavorite && 'text-status-opening-soon')}
+              className={cn('apple-recessed size-7 rounded-full hover:bg-foreground/[0.08]', isFavorite && 'text-status-opening-soon')}
             >
-              <Star className={cn('size-3.5', isFavorite && 'fill-current')} />
+              <Star className={cn('size-3.5', isFavorite && 'fill-current')} strokeWidth={1.65} />
             </Button>
-            <Button asChild variant="outline" size="sm" className="h-8 rounded-full border-primary/35 bg-primary/[0.12] px-3 text-xs font-semibold text-primary hover:bg-primary/[0.18] hover:text-primary dark:bg-primary/[0.22]">
+            <Button asChild variant="outline" size="sm" className="h-7 rounded-full border-primary/35 bg-primary/[0.12] px-2.5 text-[12px] font-semibold text-primary hover:bg-primary/[0.18] hover:text-primary dark:bg-primary/[0.22]">
               <a
                 href={getNavigationUrl(building.lat, building.lng)}
                 target="_blank"
@@ -161,7 +185,7 @@ export function BuildingDetail() {
                 aria-label={`Walking directions to ${building.name}`}
                 title="Walking directions"
               >
-                <Navigation className="size-3" />
+                <Navigation className="size-3" strokeWidth={1.85} />
                 Directions
               </a>
             </Button>
@@ -170,20 +194,32 @@ export function BuildingDetail() {
 
       </div>
 
-      <div ref={scrollRef} className="rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain" role="region" aria-label={`Details and rooms for ${building.name}`} tabIndex={0}>
-        <div className="apple-hairline border-b px-4 py-4 sm:px-5">
+      <div
+        ref={scrollRef}
+        onScroll={(event) => {
+          const next = event.currentTarget.scrollTop > 48;
+          if (next !== detailScrolled) {
+            setDetailScrolledState({ code: buildingCode, scrolled: next });
+          }
+        }}
+        className="rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        role="region"
+        aria-label={`Details and rooms for ${building.name}`}
+        tabIndex={0}
+      >
+        <div className="apple-hairline border-b px-3.5 py-3.5 sm:px-4">
           {building.code === 'IRB' && (
             <motion.button
               type="button"
               whileTap={{ scale: 0.97 }}
               transition={APPLE_SPRING_QUICK}
               onClick={() => useInteriorStore.getState().enter()}
-              className="mb-4 flex h-10 w-full items-center justify-between rounded-[13px] bg-primary px-4 text-[13.5px] font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
+              className="mb-3.5 flex h-9 w-full items-center justify-between rounded-[10px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] px-3.5 text-[13px] font-semibold text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.35),0_2px_6px_rgba(0,136,255,0.28)] transition-opacity hover:opacity-90"
             >
               Enter 3D building <span aria-hidden>↗</span>
             </motion.button>
           )}
-          <h2 className="rooms-editorial-title text-[22px] leading-tight text-foreground">
+          <h2 className="mac-title1 text-foreground">
             {building.name}
           </h2>
           <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[11.5px] text-muted-foreground">
@@ -207,16 +243,6 @@ export function BuildingDetail() {
               </span>
             )}
           </div>
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.96 }}
-            transition={APPLE_SPRING_QUICK}
-            onClick={() => focusPlaceOnMap(building.lat, building.lng, selectedRoomId ? 18.2 : 18)}
-            className="apple-glass-card mt-3.5 inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/35 hover:bg-primary/[0.08] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
-            <MapPin className="size-3 text-primary" aria-hidden />
-            View on 3D map
-          </motion.button>
         </div>
 
         {/* Full room list — all rooms stay visible, available first */}
@@ -250,7 +276,7 @@ export function BuildingDetail() {
             </div>
           )}
           <div className="flex items-center justify-between gap-2 px-1 pb-0.5 pt-1">
-            <p className="text-[11px] font-semibold text-muted-foreground">Rooms in this building</p>
+            <p className="mac-section-header text-muted-foreground">Rooms in this building</p>
             {canFilterAvailable && (
               <button
                 type="button"
@@ -304,10 +330,11 @@ function BackRow({ onBack }: { onBack: () => void }) {
     <button
       type="button"
       onClick={onBack}
-      className="apple-recessed inline-flex h-8 items-center gap-1 rounded-full px-3 text-xs font-semibold text-foreground transition-colors hover:bg-foreground/[0.08]"
+      aria-label="Back to all buildings"
+      className="apple-recessed inline-flex h-7 shrink-0 items-center gap-0.5 rounded-full pl-1.5 pr-2.5 text-[12px] font-medium text-foreground transition-colors hover:bg-foreground/[0.08]"
     >
-      <ChevronLeft className="size-3.5" />
-      All buildings
+      <ChevronLeft className="size-3.5" strokeWidth={2.0} />
+      Back
     </button>
   );
 }

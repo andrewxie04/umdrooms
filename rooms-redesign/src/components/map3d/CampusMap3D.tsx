@@ -25,8 +25,8 @@
 //     OSM attribution sits in the info sheet beside the other data credits.
 
 import { useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
-import { Compass, LocateFixed, MapPinned, Minus, Plus, RotateCcw } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Compass, MapPinned, Minus, Plus, RotateCcw } from 'lucide-react';
 import { APPLE_SPRING_QUICK } from '@/lib/motion';
 import { useCampusStore, type CampusStore } from '@/lib/store';
 import { getStatusColors } from '@/lib/theme';
@@ -80,31 +80,40 @@ const OVERLAY_CSS = `
 .m3d-marker { position: absolute; left: -20px; top: -20px; width: 40px; height: 40px;
   display: flex; align-items: center; justify-content: center; pointer-events: auto;
   cursor: pointer; contain: layout style; border-radius: 9999px; outline: none; }
-.m3d-marker:focus-visible { outline: 2px solid #007AFF; outline-offset: 1px; }
+.m3d-marker:focus-visible { outline: 2px solid #0088FF; outline-offset: 1px; }
 .m3d-marker::after { content: attr(data-name); position: absolute; bottom: calc(100% + 6px);
   left: 50%; transform: translate(-50%, 3px); z-index: 2; width: max-content;
   max-width: min(220px, calc(100vw - 24px));
   padding: 5px 10px; border-radius: 9999px; background: rgba(255, 255, 255, 0.88);
   backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  color: #1c1c1e; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
+  border: 0.5px solid rgba(255, 255, 255, 0.90);
+  color: #212121; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 6px 20px rgba(0, 0, 0, 0.16);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  font-optical-sizing: auto;
   font-size: 11px; font-weight: 600; line-height: 1.25; text-align: center;
   white-space: normal; overflow-wrap: anywhere; opacity: 0; visibility: hidden; pointer-events: none;
   transition: opacity 140ms ease, transform 140ms ease; }
-.m3d-layer.m3d-dark .m3d-marker::after { background: rgba(36, 36, 40, 0.88);
-  border-color: rgba(255, 255, 255, 0.16); color: #f5f5f7;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+.m3d-layer.m3d-dark .m3d-marker::after { background: rgba(34, 34, 38, 0.88);
+  border-color: rgba(255, 255, 255, 0.18); color: #ededed;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.45), 0 8px 24px rgba(0, 0, 0, 0.45); }
 .m3d-marker.m3d-selected::after { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
-.m3d-dot { width: 13px; height: 13px; border-radius: 9999px; border: 2px solid #fff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28); }
+.m3d-dot { width: 12px; height: 12px; border-radius: 9999px; border: 2px solid #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24); transition: transform 180ms ease, opacity 180ms ease; }
+.m3d-marker[data-status="unavailable"]:not(.m3d-selected):not(:hover) .m3d-dot,
+.m3d-marker[data-status="unknown"]:not(.m3d-selected):not(:hover) .m3d-dot {
+  transform: scale(0.76); opacity: 0.56; }
+.m3d-marker[data-status="available"] .m3d-dot {
+  box-shadow: 0 2px 8px rgba(52, 199, 89, 0.45); }
+.m3d-marker:hover .m3d-dot { transform: scale(1.18); opacity: 1; }
 .m3d-label { position: absolute; top: calc(50% + 9px); left: 50%; transform: translateX(-50%);
-  white-space: nowrap; font-size: 10px; font-weight: 600; line-height: 1.2;
+  white-space: nowrap; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  font-optical-sizing: auto; font-size: 10px; font-weight: 600; line-height: 1.2;
   padding: 2.5px 7px; border-radius: 9999px; background: rgba(255, 255, 255, 0.86);
   backdrop-filter: blur(14px) saturate(180%); -webkit-backdrop-filter: blur(14px) saturate(180%);
-  color: #1c1c1e; border: 1px solid rgba(255, 255, 255, 0.8);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16); display: none; }
-.m3d-layer.m3d-dark .m3d-label { background: rgba(36, 36, 40, 0.88); color: #f2f2f7;
-  border-color: rgba(255, 255, 255, 0.14); }
+  color: #212121; border: 0.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.16); display: none; }
+.m3d-layer.m3d-dark .m3d-label { background: rgba(34, 34, 38, 0.88); color: #ededed;
+  border-color: rgba(255, 255, 255, 0.16); }
 .m3d-marker.m3d-selected .m3d-label { display: block; }
 .m3d-chip { display: flex; align-items: center; justify-content: center;
   border-radius: 9999px; background: rgba(255, 255, 255, 0.92);
@@ -115,13 +124,13 @@ const OVERLAY_CSS = `
 .m3d-chip.m3d-parking { width: 20px; height: 20px; background: #2c2c2e; color: #fff;
   font-size: 11px; font-weight: 700; line-height: 1; }
 .m3d-marker.m3d-selected .m3d-dot, .m3d-marker.m3d-selected .m3d-chip {
-  box-shadow: 0 0 0 2px #007AFF, 0 2px 8px rgba(0, 122, 255, 0.34); }
+  box-shadow: 0 0 0 2px #0088FF, 0 2px 8px rgba(0, 136, 255, 0.34); }
 .m3d-user { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
-.m3d-user-dot { width: 14px; height: 14px; border-radius: 9999px; background: #007aff;
-  border: 2.5px solid #fff; box-shadow: 0 2px 6px rgba(0, 122, 255, 0.45);
+.m3d-user-dot { width: 14px; height: 14px; border-radius: 9999px; background: #0088FF;
+  border: 2.5px solid #fff; box-shadow: 0 2px 6px rgba(0, 136, 255, 0.45);
   transform: translate(-50%, -50%); }
 .m3d-user-pulse { position: absolute; left: 0; top: 0; width: 14px; height: 14px;
-  border-radius: 9999px; background: rgba(0, 122, 255, 0.32);
+  border-radius: 9999px; background: rgba(0, 136, 255, 0.32);
   transform: translate(-50%, -50%); animation: m3d-user-ping 1.8s ease-out infinite; }
 @keyframes m3d-user-ping {
   0% { transform: translate(-50%, -50%) scale(1); opacity: 0.7; }
@@ -278,8 +287,8 @@ function homeScreenAnchor() {
   const width = window.innerWidth;
   const landscape = window.matchMedia(LANDSCAPE_SIDE_QUERY).matches;
   const panelRight = landscape
-    ? 8 + Math.min(360, width * 0.53)
-    : 16 + Math.min(400, width * 0.40);
+    ? 8 + Math.min(340, width * 0.50)
+    : 16 + Math.min(352, width * 0.34);
   return { screenX: Math.min(0.8, 0.5 + panelRight / (2 * width)), screenY: 0.5 };
 }
 
@@ -444,6 +453,7 @@ function makeLabel(text: string): HTMLDivElement {
 
 function createBuildingMarker(b: BuildingEntry, colors: Record<Status, string>): MarkerRecord {
   const el = makeWrapper('building', b.id, b.name);
+  el.dataset.status = b.status;
   const dot = document.createElement('div');
   dot.className = 'm3d-dot';
   dot.style.backgroundColor = colors[b.status];
@@ -526,6 +536,7 @@ function refreshMarker(
   selected: boolean,
   colors: Record<Status, string>,
 ): void {
+  rec.el.dataset.status = status;
   for (const el of rec.statusEls) {
     if (el.classList.contains('m3d-dot')) {
       el.style.backgroundColor = colors[status];
@@ -583,41 +594,39 @@ function rebuildMarkers(
     }
   }
 
-  if (overlays.includes('dining')) {
-    for (const d of s.dining) {
-      if (!validCoord(d.lat, d.lng)) continue;
-      const key = `dining:${d.id}`;
-      wanted.add(key);
-      const existing = cache.get(key);
-      if (existing) {
-        existing.lat = d.lat;
-        existing.lng = d.lng;
-        refreshMarker(existing, d.status, null, sel?.kind === 'dining' && sel.id === d.id, colors);
-      } else {
-        const rec = createDiningMarker(d, colors);
-        rec.el.classList.toggle('m3d-selected', sel?.kind === 'dining' && sel.id === d.id);
-        cache.set(key, rec);
-        layer.appendChild(rec.el);
-      }
+  for (const d of s.dining) {
+    if (!overlays.includes('dining') && !(sel?.kind === 'dining' && sel.id === d.id)) continue;
+    if (!validCoord(d.lat, d.lng)) continue;
+    const key = `dining:${d.id}`;
+    wanted.add(key);
+    const existing = cache.get(key);
+    if (existing) {
+      existing.lat = d.lat;
+      existing.lng = d.lng;
+      refreshMarker(existing, d.status, null, sel?.kind === 'dining' && sel.id === d.id, colors);
+    } else {
+      const rec = createDiningMarker(d, colors);
+      rec.el.classList.toggle('m3d-selected', sel?.kind === 'dining' && sel.id === d.id);
+      cache.set(key, rec);
+      layer.appendChild(rec.el);
     }
   }
 
-  if (overlays.includes('parking')) {
-    for (const p of s.parking) {
-      if (!validCoord(p.lat, p.lng)) continue;
-      const key = `parking:${p.id}`;
-      wanted.add(key);
-      const existing = cache.get(key);
-      if (existing) {
-        existing.lat = p.lat;
-        existing.lng = p.lng;
-        refreshMarker(existing, p.status, null, sel?.kind === 'parking' && sel.id === p.id, colors);
-      } else {
-        const rec = createParkingMarker(p, colors);
-        rec.el.classList.toggle('m3d-selected', sel?.kind === 'parking' && sel.id === p.id);
-        cache.set(key, rec);
-        layer.appendChild(rec.el);
-      }
+  for (const p of s.parking) {
+    if (!overlays.includes('parking') && !(sel?.kind === 'parking' && sel.id === p.id)) continue;
+    if (!validCoord(p.lat, p.lng)) continue;
+    const key = `parking:${p.id}`;
+    wanted.add(key);
+    const existing = cache.get(key);
+    if (existing) {
+      existing.lat = p.lat;
+      existing.lng = p.lng;
+      refreshMarker(existing, p.status, null, sel?.kind === 'parking' && sel.id === p.id, colors);
+    } else {
+      const rec = createParkingMarker(p, colors);
+      rec.el.classList.toggle('m3d-selected', sel?.kind === 'parking' && sel.id === p.id);
+      cache.set(key, rec);
+      layer.appendChild(rec.el);
     }
   }
 
@@ -673,6 +682,11 @@ export default function CampusMap3D() {
   const [sceneState, setSceneState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [is3D, setIs3D] = useState(true);
   const [geoActive, setGeoActive] = useState(false);
+  const [mapMoving, setMapMoving] = useState(false);
+  const [showCompass, setShowCompass] = useState(false);
+  const mapMovingRef = useRef(false);
+  const showCompassRef = useRef(false);
+  const homeXZRef = useRef<{ x: number; z: number } | null>(null);
   const darkMode = useCampusStore((s) => s.darkMode);
   const loadingStatus = useCampusStore((s) => s.loading.status);
 
@@ -911,14 +925,37 @@ export default function CampusMap3D() {
     const frame = () => {
       const h = handleRef.current;
       if (!h) return;
+      const moving = h.isMoving();
+      if (moving !== mapMovingRef.current) {
+        mapMovingRef.current = moving;
+        setMapMoving(moving);
+      }
+      const state = useCampusStore.getState();
+      const pose = h.getPose();
+      const homeDist = 2600 * Math.pow(2, 15 - HOME_VIEW.zoom);
+      if (!homeXZRef.current && !state.selected) {
+        homeXZRef.current = { x: pose.x, z: pose.z };
+      }
+      const degDiff = (((pose.theta * 180) / Math.PI - HOME_VIEW.bearing + 540) % 360) - 180;
+      const panned = homeXZRef.current
+        ? Math.hypot(pose.x - homeXZRef.current.x, pose.z - homeXZRef.current.z) > 90
+        : false;
+      const awayFromHome =
+        state.selected != null ||
+        Math.abs(degDiff) > 4 ||
+        Math.abs(Math.log2(Math.max(1, pose.distance) / homeDist)) > 0.35 ||
+        panned;
+      if (awayFromHome !== showCompassRef.current) {
+        showCompassRef.current = awayFromHome;
+        setShowCompass(awayFromHome);
+      }
       const mapWidth = viewportSize.width;
       const mapHeight = viewportSize.height;
-      const state = useCampusStore.getState();
       const sidePanel = sidePanelQueryMatches && !state.browsePanelHidden;
       const panelRight = sidePanel
         ? landscapeQueryMatches
-          ? 8 + Math.min(360, mapWidth * 0.53)
-          : 16 + Math.min(420, mapWidth * 0.42)
+          ? 8 + Math.min(340, mapWidth * 0.50)
+          : 16 + Math.min(352, mapWidth * 0.34)
         : 0;
       const safeLeft = panelRight + 8;
       const poseVersion = h.getPoseVersion();
@@ -1309,45 +1346,67 @@ export default function CampusMap3D() {
       ) : null}
 
       {sceneState === 'ready' ? (
-        <div className="absolute right-4 top-4 z-20 flex flex-col items-end gap-2 max-[479px]:flex-row max-[479px]:items-center">
+        <div className="absolute right-4 top-4 z-20 flex flex-col items-end gap-2 opacity-95 transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100 max-[479px]:flex-row max-[479px]:items-center">
           <div className="apple-glass-hud flex flex-col items-center rounded-full p-[3px] max-[479px]:flex-row">
             <motion.button
               type="button"
               whileTap={{ scale: 0.90 }}
               transition={APPLE_SPRING_QUICK}
               onClick={toggleTilt}
-              className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-[11px] font-semibold tracking-tight text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-2 focus-visible:outline-primary"
+              className="font-rounded flex h-[30px] w-[30px] items-center justify-center rounded-full text-[11px] font-semibold tracking-[-0.01em] tabular-nums text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-2 focus-visible:outline-primary"
               title={is3D ? 'Switch to 2D view' : 'Switch to 3D view'}
               aria-label={is3D ? 'Switch to 2D view' : 'Switch to 3D view'}
             >
               {is3D ? '2D' : '3D'}
             </motion.button>
-            <span aria-hidden className="my-0.5 h-px w-4 bg-black/[0.08] dark:bg-white/[0.12] max-[479px]:mx-0.5 max-[479px]:my-0 max-[479px]:h-4 max-[479px]:w-px" />
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.90 }}
-              transition={APPLE_SPRING_QUICK}
-              onClick={recenter}
-              className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-2 focus-visible:outline-primary"
-              title="Recenter map"
-              aria-label="Recenter map"
-            >
-              <Compass className="h-[15px] w-[15px]" strokeWidth={1.9} aria-hidden />
-            </motion.button>
-            <span aria-hidden className="my-0.5 h-px w-4 bg-black/[0.08] dark:bg-white/[0.12] max-[479px]:mx-0.5 max-[479px]:my-0 max-[479px]:h-4 max-[479px]:w-px" />
+            <AnimatePresence initial={false}>
+              {showCompass && (
+                <motion.div
+                  key="compass-group"
+                  initial={{ opacity: 0, height: 0, scale: 0.8 }}
+                  animate={{ opacity: 1, height: 'auto', scale: 1 }}
+                  exit={{ opacity: 0, height: 0, scale: 0.8 }}
+                  transition={APPLE_SPRING_QUICK}
+                  className="flex flex-col items-center overflow-hidden max-[479px]:flex-row"
+                >
+                  <span aria-hidden className="my-0.5 h-[0.5px] w-4 bg-black/[0.11] dark:bg-white/[0.15] max-[479px]:mx-0.5 max-[479px]:my-0 max-[479px]:h-4 max-[479px]:w-[0.5px]" />
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.90 }}
+                    transition={APPLE_SPRING_QUICK}
+                    onClick={recenter}
+                    className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-2 focus-visible:outline-primary"
+                    title="Recenter map"
+                    aria-label="Recenter map"
+                  >
+                    <Compass className="h-[14px] w-[14px]" strokeWidth={1.65} aria-hidden />
+                  </motion.button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <span aria-hidden className="my-0.5 h-[0.5px] w-4 bg-black/[0.11] dark:bg-white/[0.15] max-[479px]:mx-0.5 max-[479px]:my-0 max-[479px]:h-4 max-[479px]:w-[0.5px]" />
             <motion.button
               type="button"
               whileTap={{ scale: 0.90 }}
               transition={APPLE_SPRING_QUICK}
               onClick={toggleGeolocate}
               className={`flex h-[30px] w-[30px] items-center justify-center rounded-full transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-2 focus-visible:outline-primary ${
-                geoActive ? 'text-[#007AFF]' : 'text-foreground'
+                geoActive ? 'text-primary' : 'text-foreground'
               }`}
               title={geoActive ? 'Stop showing my location' : 'Show my location'}
               aria-label={geoActive ? 'Stop showing my location' : 'Show my location'}
               aria-pressed={geoActive}
             >
-              <LocateFixed className="h-[15px] w-[15px]" strokeWidth={1.9} aria-hidden />
+              {/* SF Symbol location / location.fill diagonal arrow */}
+              <svg viewBox="0 0 16 16" className="h-[14px] w-[14px]" aria-hidden>
+                <path
+                  d="M13.65 2.35L2.45 7.25c-.45.2-.42.86.05 1.01l4.42 1.4 1.4 4.42c.15.47.81.5 1.01.05l4.9-11.2a.45.45 0 00-.58-.58z"
+                  fill={geoActive ? 'currentColor' : 'none'}
+                  stroke="currentColor"
+                  strokeWidth={geoActive ? '1.1' : '1.45'}
+                  strokeLinejoin="round"
+                />
+              </svg>
             </motion.button>
           </div>
           <div className="apple-glass-hud flex flex-col items-center rounded-full p-[3px] max-[479px]:flex-row">
@@ -1360,9 +1419,9 @@ export default function CampusMap3D() {
               title="Zoom in"
               aria-label="Zoom in"
             >
-              <Plus className="h-[15px] w-[15px]" strokeWidth={2.1} aria-hidden />
+              <Plus className="h-[14px] w-[14px]" strokeWidth={1.65} aria-hidden />
             </motion.button>
-            <span aria-hidden className="my-0.5 h-px w-4 bg-black/[0.08] dark:bg-white/[0.12] max-[479px]:mx-0.5 max-[479px]:my-0 max-[479px]:h-4 max-[479px]:w-px" />
+            <span aria-hidden className="my-0.5 h-[0.5px] w-4 bg-black/[0.11] dark:bg-white/[0.15] max-[479px]:mx-0.5 max-[479px]:my-0 max-[479px]:h-4 max-[479px]:w-[0.5px]" />
             <motion.button
               type="button"
               whileTap={{ scale: 0.90 }}
@@ -1372,13 +1431,13 @@ export default function CampusMap3D() {
               title="Zoom out"
               aria-label="Zoom out"
             >
-              <Minus className="h-[15px] w-[15px]" strokeWidth={2.1} aria-hidden />
+              <Minus className="h-[14px] w-[14px]" strokeWidth={1.65} aria-hidden />
             </motion.button>
           </div>
         </div>
       ) : null}
 
-      <MapLegendChip3D />
+      <MapLegendChip3D dimmed={mapMoving} />
 
       {loadingStatus === 'idle' || loadingStatus === 'loading' ? (
         <div className="pointer-events-none absolute left-3 top-3 z-10">

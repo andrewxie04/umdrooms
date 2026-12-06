@@ -127,24 +127,33 @@ export default function AppShell({ children }: { children: ReactNode }) {
       <div className="pointer-events-none fixed inset-0 z-20">
         <motion.button
           type="button"
-          whileTap={{ scale: 0.96 }}
+          whileTap={{ scale: 0.94 }}
           transition={APPLE_SPRING_QUICK}
           onClick={() => setBrowsePanelHidden(!browsePanelHidden)}
           aria-label={browsePanelHidden ? 'Show room browser' : 'Hide room browser'}
+          title={browsePanelHidden ? 'Show rooms' : 'Hide sidebar'}
           aria-controls="campus-browse-panel"
           aria-expanded={!browsePanelHidden}
-          className="apple-glass-hud pointer-events-auto absolute z-10 inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-xs font-semibold text-foreground transition-[left] duration-200 ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className={browsePanelHidden
+            ? 'apple-glass-hud pointer-events-auto absolute z-10 inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium text-foreground opacity-95 transition-[left,opacity] duration-200 ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
+            : 'apple-glass-hud pointer-events-auto absolute z-10 inline-flex size-8 items-center justify-center rounded-full text-foreground/80 opacity-80 transition-[left,opacity] duration-200 ease-out hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'}
           style={{
             top: isLandscapeSidePanel ? '0.5rem' : '1rem',
             left: browsePanelHidden
               ? isLandscapeSidePanel ? '0.5rem' : '1rem'
               : isLandscapeSidePanel
-                ? 'calc(0.5rem + min(360px, 53vw) + 0.5rem)'
-                : 'calc(1rem + min(400px, 40vw) + 0.625rem)',
+                ? 'calc(0.5rem + min(340px, 50vw) + 0.5rem)'
+                : 'calc(1rem + min(352px, 34vw) + 0.5rem)',
           }}
         >
-          {browsePanelHidden ? <PanelLeftOpen className="size-3.5" /> : <PanelLeftClose className="size-3.5" />}
-          {browsePanelHidden ? 'Browse rooms' : 'Hide list'}
+          {browsePanelHidden ? (
+            <>
+              <PanelLeftOpen className="size-3.5" strokeWidth={1.6} />
+              <span>Rooms</span>
+            </>
+          ) : (
+            <PanelLeftClose className="size-3.5" strokeWidth={1.6} />
+          )}
         </motion.button>
         <motion.aside
           id="campus-browse-panel"
@@ -159,12 +168,12 @@ export default function AppShell({ children }: { children: ReactNode }) {
           }}
           transition={APPLE_SPRING_GENTLE}
           className={`${isLandscapeSidePanel
-            ? `apple-glass-panel pointer-events-auto absolute left-2 top-2 flex w-[min(360px,53vw)] flex-col overflow-hidden rounded-[22px] ${landscapeBriefKind === 'map'
+            ? `apple-glass-panel pointer-events-auto absolute left-2 top-2 flex w-[min(340px,50vw)] flex-col overflow-hidden rounded-[22px] ${landscapeBriefKind === 'map'
               ? 'h-[min(275px,calc(100dvh-1rem))]'
               : landscapeBriefKind === 'residence'
                 ? 'h-[min(340px,calc(100dvh-1rem))]'
                 : 'h-[calc(100dvh-1rem)]'}`
-            : 'apple-glass-panel pointer-events-auto absolute bottom-4 left-4 top-4 flex w-[min(400px,40vw)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[22px]'}${browsePanelHidden ? ' pointer-events-none' : ''}`}
+            : 'apple-glass-panel pointer-events-auto absolute left-4 top-4 flex max-h-[calc(100dvh-2rem)] w-[min(352px,34vw)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[24px]'}${browsePanelHidden ? ' pointer-events-none' : ''}`}
         >
           {children}
         </motion.aside>
@@ -215,7 +224,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             >
               <span
                 aria-hidden
-                className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-b from-[#3395FF] to-[#007AFF] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_2px_6px_rgba(0,122,255,0.28)]"
+                className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_2px_6px_rgba(0,136,255,0.28)]"
               >
                 <MapPin className="size-4" strokeWidth={2.2} />
               </span>

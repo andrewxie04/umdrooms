@@ -70,8 +70,8 @@ function buildBezelDisplacementMap(size: number, bezelFraction: number): string 
 }
 
 export function LiquidGlassFilters() {
-  const hudMap = useMemo(() => buildBezelDisplacementMap(128, 0.18), []);
-  const panelMap = useMemo(() => buildBezelDisplacementMap(128, 0.07), []);
+  const hudMap = useMemo(() => buildBezelDisplacementMap(128, 0.14), []);
+  const panelMap = useMemo(() => buildBezelDisplacementMap(128, 0.06), []);
 
   if (!hudMap || !panelMap) return null;
 
@@ -103,7 +103,7 @@ export function LiquidGlassFilters() {
           <feDisplacementMap
             in="SourceGraphic"
             in2="dispMap"
-            scale={10}
+            scale={6}
             xChannelSelector="R"
             yChannelSelector="G"
           />
@@ -128,7 +128,7 @@ export function LiquidGlassFilters() {
           <feDisplacementMap
             in="SourceGraphic"
             in2="dispMap"
-            scale={5}
+            scale={4}
             xChannelSelector="R"
             yChannelSelector="G"
           />

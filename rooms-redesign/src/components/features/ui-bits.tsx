@@ -6,7 +6,7 @@
 // Stage 2 stays race-free (integration may dedupe later).
 
 import * as React from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Loader2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Status } from '@/types/campus';
 import {
@@ -74,22 +74,22 @@ export function PanelFrame({
 }) {
   return (
     <div className="flex h-full w-full max-w-full flex-col overflow-hidden">
-      <div className="apple-hairline flex shrink-0 items-center gap-2.5 border-b px-4 py-3">
+      <div className="apple-hairline flex shrink-0 items-center gap-2.5 border-b px-3.5 py-2.5">
         {onBack ? (
           <button
             type="button"
             onClick={onBack}
             aria-label={backLabel}
-            className="apple-recessed inline-flex size-9 shrink-0 items-center justify-center rounded-full text-foreground transition-colors hover:bg-foreground/[0.08]"
+            className="apple-recessed inline-flex size-7 shrink-0 items-center justify-center rounded-full text-foreground transition-colors hover:bg-foreground/[0.08]"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ChevronLeft className="h-4 w-4" strokeWidth={2.0} />
           </button>
         ) : null}
         <div className="min-w-0 flex-1">
-          <div className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <div className="mac-subhead text-muted-foreground">
             {eyebrow}
           </div>
-          <h2 className="rooms-editorial-title break-words text-[17px] leading-snug text-foreground">{title}</h2>
+          <h2 className="mac-title3 break-words text-foreground">{title}</h2>
         </div>
         {headerActions}
       </div>
