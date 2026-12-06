@@ -1386,7 +1386,7 @@ export default function CampusMap3D() {
       ) : null}
 
       {sceneState === 'ready' ? (
-        <div className="absolute right-4 top-4 z-20 flex flex-col items-end gap-2 opacity-95 transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100 max-[479px]:flex-row max-[479px]:items-center">
+        <div className="absolute right-4 top-4 z-20 flex flex-col items-end gap-2 opacity-95 transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100 max-[479px]:right-3 max-[479px]:top-3 max-[479px]:flex-row max-[479px]:items-center">
           <div className="apple-glass-hud flex flex-col items-center rounded-full p-[3px] max-[479px]:flex-row">
             <motion.button
               type="button"
@@ -1403,11 +1403,11 @@ export default function CampusMap3D() {
               {showCompass && (
                 <motion.div
                   key="compass-group"
-                  initial={{ opacity: 0, height: 0, scale: 0.8 }}
-                  animate={{ opacity: 1, height: 'auto', scale: 1 }}
-                  exit={{ opacity: 0, height: 0, scale: 0.8 }}
+                  initial={{ opacity: 0, scale: 0.75 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.75 }}
                   transition={APPLE_SPRING_QUICK}
-                  className="flex flex-col items-center overflow-hidden max-[479px]:flex-row"
+                  className="flex flex-col items-center max-[479px]:flex-row"
                 >
                   <span aria-hidden className="my-0.5 h-[0.5px] w-4 bg-black/[0.11] dark:bg-white/[0.15] max-[479px]:mx-0.5 max-[479px]:my-0 max-[479px]:h-4 max-[479px]:w-[0.5px]" />
                   <motion.button

@@ -221,7 +221,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
       >
         <DrawerContent
           aria-describedby={undefined}
-          className="apple-glass-panel mt-0 h-[100dvh] rounded-t-[24px] pb-[env(safe-area-inset-bottom)] data-[vaul-drawer-direction=bottom]:max-h-[100dvh]"
+          className="mt-0 h-[100dvh] rounded-t-[24px] border-t border-black/[0.08] !bg-[#F7F7FA] pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_36px_rgba(0,0,0,0.18)] data-[vaul-drawer-direction=bottom]:max-h-[100dvh] dark:border-white/[0.12] dark:!bg-[#1C1C1E] dark:shadow-[0_-14px_44px_rgba(0,0,0,0.62)]"
           handle={
             <div className="relative flex h-11 shrink-0 items-center justify-center px-3">
               <span aria-hidden className="h-[5px] w-9 rounded-full bg-black/[0.20] dark:bg-white/[0.28]" />

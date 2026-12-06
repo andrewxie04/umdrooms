@@ -25,7 +25,7 @@ export default function MapLegendChip3D({ dimmed = false }: { dimmed?: boolean }
   return (
     <div
       data-map-legend
-      className={`absolute z-10 flex flex-col items-start gap-1.5 select-none transition-opacity duration-200 ${hasSidePanel ? 'bottom-4 right-4 items-end' : 'left-3 top-3'} ${dimmed ? 'pointer-events-none opacity-20' : collapsed ? 'opacity-85 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'}`}
+      className={`absolute z-20 flex flex-col items-start gap-1.5 select-none transition-opacity duration-200 ${hasSidePanel ? 'bottom-4 right-4 items-end' : 'left-3 top-3'} ${dimmed ? 'pointer-events-none opacity-20' : collapsed ? 'opacity-90 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'}`}
     >
       {!legendOpen && (
         <motion.div
@@ -39,7 +39,7 @@ export default function MapLegendChip3D({ dimmed = false }: { dimmed?: boolean }
             transition={APPLE_SPRING_QUICK}
             onClick={() => setCollapsed((c) => !c)}
             className={collapsed
-              ? 'flex h-7 items-center gap-1.5 px-2.5 text-foreground transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/75'
+              ? `flex items-center gap-1.5 text-foreground transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/75 ${hasSidePanel ? 'h-7 px-2.5' : 'h-9 px-3'}`
               : 'mac-section-header flex h-8 w-full items-center justify-between gap-3 px-3 text-foreground/95 transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70'}
             aria-expanded={!collapsed}
             aria-label={collapsed ? 'Show map legend' : 'Hide map legend'}

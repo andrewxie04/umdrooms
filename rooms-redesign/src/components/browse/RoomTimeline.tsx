@@ -303,7 +303,7 @@ export function RoomTimeline({ room }: { room: RoomEntry }) {
             aria-hidden
             className="pointer-events-none absolute inset-y-0 z-20"
             style={{
-              left: `calc(${toPct(showNowLine ? nowHour : scheduleHour)}% - 1px)`,
+              left: `calc(${Math.min(98.5, Math.max(1.5, toPct(showNowLine ? nowHour : scheduleHour)))}% - 1px)`,
             }}
           >
             <span className="absolute -top-[3px] left-1/2 size-[7px] -translate-x-1/2 rounded-full bg-primary shadow-[0_0_6px_rgba(0,136,255,0.75)] ring-[1.5px] ring-background dark:shadow-[0_0_8px_rgba(0,145,255,0.85)]" />

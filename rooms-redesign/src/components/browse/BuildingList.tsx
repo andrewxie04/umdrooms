@@ -300,7 +300,7 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
           onScrolledChange?.(nextScrolled);
         }
       }}
-      className={cn('rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-4 pt-2 sm:px-2.5', isLandscapeSidePanel && '!px-2 !pt-1')}
+      className={cn('rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-2 sm:px-2.5 sm:pb-4', isLandscapeSidePanel && '!px-2 !pt-1')}
     >
       {libcalStatus === 'error' && (
         <div role="status" className="mb-3 flex items-center gap-3 rounded-[12px] border border-status-opening-soon/30 bg-status-opening-soon/10 px-3 py-2.5 text-xs text-foreground">
