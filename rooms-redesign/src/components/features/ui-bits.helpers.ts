@@ -106,10 +106,14 @@ export function sanitizeHtml(html: string): string {
 // ---------------------------------------------------------------------------
 
 export const STATUS_TONE: Record<Status, string> = {
-  available: 'bg-status-available/10 text-status-available',
-  'opening-soon': 'bg-status-opening-soon/10 text-status-opening-soon',
-  unavailable: 'bg-status-unavailable/10 text-status-unavailable',
-  unknown: 'bg-status-unknown/10 text-status-unknown',
+  available:
+    'bg-status-available/[0.12] text-status-available ring-1 ring-inset ring-status-available/25 dark:bg-status-available/[0.18] dark:ring-status-available/30',
+  'opening-soon':
+    'bg-status-opening-soon/[0.12] text-status-opening-soon ring-1 ring-inset ring-status-opening-soon/25 dark:bg-status-opening-soon/[0.18] dark:ring-status-opening-soon/30',
+  unavailable:
+    'bg-status-unavailable/[0.12] text-status-unavailable ring-1 ring-inset ring-status-unavailable/25 dark:bg-status-unavailable/[0.18] dark:ring-status-unavailable/30',
+  unknown:
+    'bg-status-unknown/[0.12] text-status-unknown ring-1 ring-inset ring-status-unknown/25 dark:bg-status-unknown/[0.18] dark:ring-status-unknown/30',
 };
 
 export const STATUS_DOT: Record<Status, string> = {

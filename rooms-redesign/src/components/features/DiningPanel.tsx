@@ -12,7 +12,7 @@
 //   - external full-menu page link + walking directions
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ExternalLink, UtensilsCrossed } from 'lucide-react';
+import { ExternalLink, Navigation, UtensilsCrossed } from 'lucide-react';
 import { useCampusStore } from '@/lib/store';
 import {
   fetchDiningHallsForDate,
@@ -36,7 +36,6 @@ import {
   PrimaryButton,
   SectionHeader,
   StatusBadge,
-  StatusDot,
   openWalkingDirections,
 } from './ui-bits';
 
@@ -236,7 +235,7 @@ export function DiningPanel() {
                 label={statusInfo.badgeLabel || 'Unknown'}
               />
               {statusInfo.summary ? (
-                <span className="text-sm text-muted-foreground">{statusInfo.summary}</span>
+                <span className="mac-callout tabular-nums text-muted-foreground">{statusInfo.summary}</span>
               ) : null}
             </div>
           ) : null}
@@ -249,6 +248,7 @@ export function DiningPanel() {
                 openWalkingDirections(storeHall.lat, storeHall.lng);
               }}
             >
+              <Navigation className="size-3.5" strokeWidth={1.85} aria-hidden />
               Walking directions
             </PrimaryButton>
             {rawHall?.pageUrl ? (
@@ -259,7 +259,7 @@ export function DiningPanel() {
                 }}
               >
                 {isRetail ? 'View Hours Page' : 'View Full Menu'}
-                <ExternalLink className="h-3.5 w-3.5" />
+                <ExternalLink className="size-3.5" strokeWidth={1.75} aria-hidden />
               </GhostButton>
             ) : null}
           </div>
@@ -296,7 +296,7 @@ export function DiningPanel() {
           {browse.status === 'ready' && !rawHall ? (
             <div className="mt-4">
               <EmptyState
-                icon={<UtensilsCrossed className="h-5 w-5" />}
+                icon={<UtensilsCrossed className="size-5" strokeWidth={1.75} />}
                 title="No menu posted"
                 body="This hall has no posted dining data for the selected date."
               />
@@ -305,7 +305,9 @@ export function DiningPanel() {
 
           {/* Hours */}
           {!isRetail && hoursLabel ? (
-            <DetailBlock label="Hours">{hoursLabel}</DetailBlock>
+            <DetailBlock label="Hours">
+              <span className="tabular-nums">{hoursLabel}</span>
+            </DetailBlock>
           ) : null}
 
           {/* Retail venue: shops + per-shop status */}
@@ -314,24 +316,24 @@ export function DiningPanel() {
               <DetailBlock label="Location">
                 <p>{rawHall.description || 'Retail dining venue on campus.'}</p>
                 {rawHall.paymentNote ? (
-                  <p className="mt-1 text-muted-foreground">{rawHall.paymentNote}</p>
+                  <p className="mac-subhead mt-1.5 text-muted-foreground">{rawHall.paymentNote}</p>
                 ) : null}
               </DetailBlock>
-              <SectionHeader>Shops</SectionHeader>
-              <div className="space-y-2">
-                {(Array.isArray(rawHall.subvenues) ? rawHall.subvenues : []).length ? (
-                  rawHall.subvenues!.map((sub) => {
+              <SectionHeader className="mb-1.5 px-0.5">Shops</SectionHeader>
+              {(Array.isArray(rawHall.subvenues) ? rawHall.subvenues : []).length ? (
+                <div className="apple-glass-card divide-y divide-black/[0.06] rounded-[12px] dark:divide-white/[0.08]">
+                  {rawHall.subvenues!.map((sub) => {
                     const subInfo = getRetailSubvenueStatusInfo(rawHall, sub, referenceDate);
                     return (
                       <div
                         key={sub.id || sub.name}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2.5"
+                        className="flex items-center justify-between gap-3 px-3.5 py-2.5"
                       >
                         <div className="min-w-0">
-                          <div className="truncate text-sm font-medium text-foreground">
+                          <div className="mac-headline truncate text-foreground">
                             {sub.name}
                           </div>
-                          <div className="text-xs text-muted-foreground">
+                          <div className="mac-subhead mt-0.5 tabular-nums text-muted-foreground">
                             {sub.hoursLabel || 'Closed'}
                           </div>
                         </div>
@@ -342,13 +344,13 @@ export function DiningPanel() {
                         />
                       </div>
                     );
-                  })
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    No posted hours for this date yet.
-                  </p>
-                )}
-              </div>
+                  })}
+                </div>
+              ) : (
+                <p className="apple-glass-card mac-callout rounded-[12px] px-3.5 py-2.5 text-muted-foreground">
+                  No posted hours for this date yet.
+                </p>
+              )}
             </>
           ) : null}
 
@@ -357,39 +359,43 @@ export function DiningPanel() {
             <>
               {meals.length ? (
                 <div className="mt-5">
-                  <SectionHeader className="mt-0">Meals</SectionHeader>
-                  <div className="flex flex-wrap gap-1.5">
-                    {meals.map((meal) => (
-                      <button
-                        key={meal?.name}
-                        type="button"
-                        onClick={() => {
-                          playSelectionHaptic();
-                          setMealName(meal?.name || '');
-                        }}
-                        className={cn(
-                          'rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
-                          selectedMeal?.name === meal?.name
-                            ? 'border-umd-red/40 bg-umd-red/10 text-umd-red'
-                            : 'border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground'
-                        )}
-                      >
-                        {meal?.name}
-                      </button>
-                    ))}
+                  <SectionHeader className="mb-1.5 mt-0 px-0.5">Meals</SectionHeader>
+                  <div className="apple-recessed inline-flex flex-wrap gap-1 rounded-[12px] p-1">
+                    {meals.map((meal) => {
+                      const active = selectedMeal?.name === meal?.name;
+                      return (
+                        <button
+                          key={meal?.name}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            playSelectionHaptic();
+                            setMealName(meal?.name || '');
+                          }}
+                          className={cn(
+                            'mac-callout rounded-[8px] px-3 py-1.5 transition-all',
+                            active
+                              ? 'apple-segmented-thumb font-semibold text-foreground'
+                              : 'text-muted-foreground hover:text-foreground'
+                          )}
+                        >
+                          {meal?.name}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               ) : null}
 
               {selectedMeal ? (
                 <div className="mt-4">
-                  <SectionHeader className="mt-0">{selectedMeal.name} Menu</SectionHeader>
-                  <div className="space-y-4">
+                  <SectionHeader className="mb-1.5 mt-0 px-0.5">{selectedMeal.name} Menu</SectionHeader>
+                  <div className="space-y-2.5">
                     {(Array.isArray(selectedMeal.sections) ? selectedMeal.sections : []).map(
                       (section) => (
-                        <div key={section?.name}>
-                          <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-foreground">
-                            <StatusDot status="unknown" className="h-1.5 w-1.5 bg-umd-red" />
+                        <div key={section?.name} className="apple-glass-card rounded-[12px] p-3">
+                          <div className="mac-headline mb-2 flex items-center gap-2 text-foreground">
+                            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
                             {section?.name}
                           </div>
                           <div className="flex flex-wrap gap-1.5 pl-3.5">
@@ -401,14 +407,14 @@ export function DiningPanel() {
                                     href={item.url}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="rounded-lg border border-border bg-card px-2.5 py-1 text-xs text-foreground/90 transition-colors hover:border-umd-red/40 hover:text-umd-red"
+                                    className="apple-recessed mac-subhead rounded-[8px] px-2.5 py-1 font-medium text-foreground/90 transition-colors hover:bg-primary/[0.12] hover:text-primary"
                                   >
                                     {item?.name}
                                   </a>
                                 ) : (
                                   <span
                                     key={`${section?.name}-${item?.name}`}
-                                    className="rounded-lg border border-border bg-card px-2.5 py-1 text-xs text-foreground/90"
+                                    className="apple-recessed mac-subhead rounded-[8px] px-2.5 py-1 text-foreground/85"
                                   >
                                     {item?.name}
                                   </span>
@@ -423,7 +429,7 @@ export function DiningPanel() {
               ) : meals.length ? null : browse.status !== 'loading' ? (
                 <div className="mt-4">
                   <EmptyState
-                    icon={<UtensilsCrossed className="h-5 w-5" />}
+                    icon={<UtensilsCrossed className="size-5" strokeWidth={1.75} />}
                     title="No meal details posted"
                     body="No meal details are posted for this date yet."
                   />

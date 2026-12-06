@@ -21,7 +21,7 @@
 //      confirmation HTML (sanitized).
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ExternalLink } from 'lucide-react';
+import { CalendarX2, ExternalLink, Navigation } from 'lucide-react';
 import { useCampusStore } from '@/lib/store';
 import {
   fetchLibCalAvailabilityForDate,
@@ -45,6 +45,7 @@ import {
   PanelFrame,
   PrimaryButton,
   SectionHeader,
+  StatusDot,
   decimalToTimeString,
   formatLibCalDateTime,
   openWalkingDirections,
@@ -331,7 +332,7 @@ function findRoomInLibCalResponse(buildings: LibCalBuildingResponse[], eid: unkn
 }
 
 const inputClass =
-  'w-full rounded-xl border border-input bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/40';
+  'mac-body w-full rounded-[10px] border border-input bg-card px-3 py-2 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/40';
 
 // ---------------------------------------------------------------------------
 // Component
@@ -600,22 +601,28 @@ export function LibraryBookingSheet() {
       {/* Room meta */}
       <div className="flex flex-wrap gap-1.5">
         {rawRoom?.type ? (
-          <span className="rounded-full border border-border bg-secondary px-2.5 py-1 text-[11px] font-medium text-secondary-foreground">
+          <span className="apple-recessed mac-subhead rounded-full px-2.5 py-0.5 font-medium text-foreground/90">
             {rawRoom.type}
           </span>
         ) : null}
         {rawRoom?.capacity ? (
-          <span className="rounded-full border border-border bg-secondary px-2.5 py-1 text-[11px] font-medium text-secondary-foreground">
+          <span className="apple-recessed mac-subhead rounded-full px-2.5 py-0.5 font-medium tabular-nums text-foreground/90">
             Capacity {rawRoom.capacity}
           </span>
         ) : null}
-        <span className="rounded-full border border-umd-red/30 bg-umd-red/10 px-2.5 py-1 text-[11px] font-medium text-umd-red">
+        <span className="mac-subhead rounded-full bg-primary/[0.12] px-2.5 py-0.5 font-medium text-primary ring-1 ring-inset ring-primary/25 dark:bg-primary/[0.18]">
           Reservable via LibCal
         </span>
       </div>
 
       {/* Actions */}
       <div className="mt-3 flex flex-wrap gap-2">
+        {bookingUrl ? (
+          <PrimaryButton onClick={openLibCal}>
+            Open in LibCal
+            <ExternalLink className="size-3.5" strokeWidth={1.85} aria-hidden />
+          </PrimaryButton>
+        ) : null}
         {resolved?.building ? (
           <GhostButton
             onClick={() => {
@@ -623,19 +630,14 @@ export function LibraryBookingSheet() {
               openWalkingDirections(resolved.building.lat, resolved.building.lng);
             }}
           >
+            <Navigation className="size-3.5" strokeWidth={1.75} aria-hidden />
             Walking directions
-          </GhostButton>
-        ) : null}
-        {bookingUrl ? (
-          <GhostButton onClick={openLibCal}>
-            Open in LibCal
-            <ExternalLink className="h-3.5 w-3.5" />
           </GhostButton>
         ) : null}
       </div>
 
       {!IN_APP_BOOKING_ENABLED ? (
-        <p className="mt-3 rounded-xl border border-border/60 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+        <p className="apple-recessed mac-subhead mt-3 rounded-[12px] px-3.5 py-2.5 leading-relaxed text-muted-foreground">
           UMD LibCal requires you to sign in to reserve. Browse available times
           below, then finish on LibCal with your UMD login.
         </p>
@@ -662,7 +664,9 @@ export function LibraryBookingSheet() {
       </div>
 
       {/* Bookable blocks */}
-      <SectionHeader>{IN_APP_BOOKING_ENABLED ? 'Bookable Times' : 'Available Times'}</SectionHeader>
+      <SectionHeader className="mb-1.5 px-0.5">
+        {IN_APP_BOOKING_ENABLED ? 'Bookable Times' : 'Available Times'}
+      </SectionHeader>
       {blocks.length ? (
         <div className="space-y-2">
           {blocks.map((block, idx: number) => {
@@ -678,32 +682,39 @@ export function LibraryBookingSheet() {
               <div
                 key={`${block?.start ?? idx}`}
                 className={cn(
-                  'flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5',
+                  'flex items-center justify-between gap-3 rounded-[12px] px-3.5 py-2.5 transition-colors',
                   activeNow
-                    ? 'border-status-available/40 bg-status-available/10'
-                    : 'border-border bg-card'
+                    ? 'border border-status-available/35 bg-status-available/[0.10] dark:bg-status-available/[0.14]'
+                    : 'apple-glass-card'
                 )}
               >
                 <div className="min-w-0">
-                  <div className="text-sm font-medium text-foreground">
+                  <div className="mac-headline tabular-nums text-foreground">
                     {decimalToTimeString(block?.time_start)} –{' '}
                     {decimalToTimeString(block?.time_end)}
                   </div>
-                  <div className="text-xs text-muted-foreground">
-                    {activeNow ? 'Available now' : 'Available to reserve'}
+                  <div className="mac-subhead mt-0.5 flex items-center gap-1.5">
+                    {activeNow ? (
+                      <>
+                        <StatusDot status="available" className="size-1.5" />
+                        <span className="font-medium text-status-available">Available now</span>
+                      </>
+                    ) : (
+                      <span className="text-muted-foreground">Available to reserve</span>
+                    )}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={IN_APP_BOOKING_ENABLED ? () => startBooking(block) : openLibCal}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-umd-red px-3 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] px-3 text-[12px] font-semibold text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.35),0_1.5px_4px_rgba(0,136,255,0.28)] transition-[opacity,transform] hover:opacity-95 active:scale-[0.98]"
                 >
                   {IN_APP_BOOKING_ENABLED ? (
                     'Book'
                   ) : (
                     <>
                       Reserve
-                      <ExternalLink className="h-3 w-3" />
+                      <ExternalLink className="size-3" strokeWidth={1.85} aria-hidden />
                     </>
                   )}
                 </button>
@@ -713,6 +724,7 @@ export function LibraryBookingSheet() {
         </div>
       ) : browse.status === 'loading' ? null : (
         <EmptyState
+          icon={<CalendarX2 className="size-5" strokeWidth={1.75} />}
           title="No bookable times"
           body="This room has no reservable blocks on the selected date."
         />
@@ -721,7 +733,7 @@ export function LibraryBookingSheet() {
       {/* Booking card — legacy in-app booking flow, gated off (see
           IN_APP_BOOKING_ENABLED). Preserved for easy re-enable. */}
       {IN_APP_BOOKING_ENABLED && booking.status !== 'idle' && booking.roomId === selectedRoomId ? (
-        <div className="mt-5 rounded-2xl border border-border bg-card p-4 shadow-sm">
+        <div className="apple-glass-card mt-5 rounded-[12px] p-4">
           <SectionHeader className="mt-0">Reserve In App</SectionHeader>
 
           {booking.error ? (
@@ -822,14 +834,14 @@ export function LibraryBookingSheet() {
               ) : null}
 
               {booking.summaryRows.length ? (
-                <div className="space-y-1.5 rounded-xl border border-border bg-secondary/50 px-3 py-2.5">
+                <div className="apple-recessed space-y-1.5 rounded-[10px] px-3 py-2.5">
                   {booking.summaryRows.map((row, index) => (
                     <div
                       key={`${row.item}-${index}`}
-                      className="flex flex-wrap items-baseline gap-x-2 text-xs"
+                      className="mac-subhead flex flex-wrap items-baseline gap-x-2"
                     >
                       <span className="font-semibold text-foreground">{row.item}</span>
-                      <span className="text-foreground/80">
+                      <span className="tabular-nums text-foreground/80">
                         {row.from} - {row.to}
                       </span>
                       <span className="text-muted-foreground">{row.category}</span>
@@ -842,11 +854,11 @@ export function LibraryBookingSheet() {
                 <>
                   {booking.successHtml ? (
                     <div
-                      className="rounded-xl border border-status-available/40 bg-status-available/10 px-3 py-2.5 text-sm text-foreground [&_a]:text-umd-red [&_a]:underline"
+                      className="mac-body rounded-[10px] border border-status-available/40 bg-status-available/10 px-3 py-2.5 text-foreground [&_a]:text-primary [&_a]:underline"
                       dangerouslySetInnerHTML={{ __html: sanitizeHtml(booking.successHtml) }}
                     />
                   ) : (
-                    <p className="rounded-xl border border-status-available/40 bg-status-available/10 px-3 py-2.5 text-sm font-medium text-status-available">
+                    <p className="mac-body rounded-[10px] border border-status-available/40 bg-status-available/10 px-3 py-2.5 font-medium text-status-available">
                       Booking submitted. Check your email for confirmation.
                     </p>
                   )}
@@ -858,12 +870,12 @@ export function LibraryBookingSheet() {
                 <>
                   {!booking.showForm && booking.termsHtml ? (
                     <div className="space-y-2">
-                      <details className="rounded-xl border border-border bg-secondary/50 px-3 py-2.5 text-xs text-foreground/80">
+                      <details className="apple-recessed mac-subhead rounded-[10px] px-3 py-2.5 text-foreground/80">
                         <summary className="cursor-pointer font-medium text-foreground">
                           View terms
                         </summary>
                         <div
-                          className="mt-2 leading-relaxed [&_a]:text-umd-red [&_a]:underline"
+                          className="mt-2 leading-relaxed [&_a]:text-primary [&_a]:underline"
                           dangerouslySetInnerHTML={{ __html: sanitizeHtml(booking.termsHtml) }}
                         />
                       </details>

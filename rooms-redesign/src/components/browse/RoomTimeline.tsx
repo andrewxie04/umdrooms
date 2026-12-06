@@ -1,24 +1,39 @@
 // browse/RoomTimeline.tsx — horizontal 6:00–24:00 availability bar for one
 // room. Classroom rooms: green free-track with muted busy blocks from
 // room.events. LibCal rooms: muted track with green bookable blocks from
-// raw.libcal.available_blocks. A "now" indicator line renders in Now mode and
-// a scheduled-time indicator in Schedule mode.
+// raw.libcal.available_blocks. A glowing Apple Blue "now" indicator line
+// renders in Now mode and a scheduled-time indicator in Schedule mode, with
+// hover/focus tooltips clamped inside the card.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useCampusStore } from '@/lib/store';
 import type { RoomEntry } from '@/types/campus';
 import { cn } from '@/lib/utils';
-import { formatDecimalHourLabel, formatHourTick, getCampusDecimalHour } from './utils';
+import {
+  formatDecimalHourLabel,
+  formatHourTick,
+  getCampusDecimalHour,
+  parseEventNames,
+} from './utils';
 
 const DAY_START = 6;
 const DAY_END = 24;
 const DAY_SPAN = DAY_END - DAY_START;
 const TICKS = [6, 9, 12, 15, 18, 21, 24];
+const MAJOR_TICK_SET = new Set([9, 12, 15, 18, 21]);
+const HOURLY_LINES = Array.from({ length: DAY_SPAN - 1 }, (_, i) => DAY_START + 1 + i);
 
 interface HourBlock {
   start: number;
   end: number;
   label: string | null;
+}
+
+interface ActiveTooltip {
+  id: string;
+  title: string;
+  timeRange: string;
+  centerPct: number;
 }
 
 function clampToDay(hour: number): number {
@@ -117,58 +132,188 @@ export function RoomTimeline({ room }: { room: RoomEntry }) {
 
   const showNowLine = viewMode === 'now' && nowHour >= DAY_START && nowHour <= DAY_END;
   const scheduleHour = getCampusDecimalHour(scheduleDate);
+  const scheduleEndHour = Math.min(DAY_END, scheduleHour + scheduleDurationMin / 60);
   const showScheduleLine =
     viewMode === 'schedule' && scheduleHour >= DAY_START && scheduleHour <= DAY_END;
+
+  const trackRef = useRef<HTMLDivElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const [activeTooltip, setActiveTooltip] = useState<ActiveTooltip | null>(null);
+
+  // Clamp the floating tooltip horizontally inside the track bounds without setState.
+  useLayoutEffect(() => {
+    const track = trackRef.current;
+    const tip = tooltipRef.current;
+    if (!track || !tip || !activeTooltip) return;
+    const trackWidth = track.offsetWidth;
+    const tipWidth = tip.offsetWidth;
+    if (trackWidth <= 0 || tipWidth <= 0) return;
+    const idealLeft = (activeTooltip.centerPct / 100) * trackWidth - tipWidth / 2;
+    const clampedLeft = Math.max(0, Math.min(trackWidth - tipWidth, idealLeft));
+    tip.style.left = `${clampedLeft}px`;
+    tip.style.transform = 'translateX(0)';
+  }, [activeTooltip]);
+
+  const blocks = isLibCal ? libcalBlocks : busyBlocks;
+
+  const showBlockTooltip = (id: string, title: string, start: number, end: number) => {
+    setActiveTooltip({
+      id,
+      title,
+      timeRange: `${formatDecimalHourLabel(start)} – ${formatDecimalHourLabel(end)}`,
+      centerPct: toPct((start + end) / 2),
+    });
+  };
+
+  const handleBlockKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key === 'Escape' && activeTooltip) {
+      event.preventDefault();
+      event.stopPropagation();
+      setActiveTooltip(null);
+    }
+  };
 
   return (
     <div className="select-none">
       <div
-        className={cn(
-          'relative h-[18px] overflow-hidden rounded-full border border-black/[0.06] dark:border-white/[0.10]',
-          isLibCal ? 'bg-foreground/[0.06]' : 'bg-status-available/[0.18] dark:bg-status-available/[0.20]'
-        )}
-        role="img"
-        aria-label={
-          isLibCal
-            ? `${room.name} bookable blocks between 6 AM and midnight`
-            : `${room.name} bookings between 6 AM and midnight`
-        }
+        ref={trackRef}
+        className="relative"
+        onMouseLeave={() => setActiveTooltip(null)}
       >
-        {isLibCal
-          ? libcalBlocks.map((block, i) => (
-              <div
-                key={i}
-                className="absolute inset-y-0 rounded-[3px] bg-status-available/60"
-                style={{ left: `${toPct(block.start)}%`, width: `${toPct(block.end) - toPct(block.start)}%` }}
-                title={`Bookable ${formatDecimalHourLabel(block.start)} – ${formatDecimalHourLabel(block.end)}`}
-              />
-            ))
-          : busyBlocks.map((block, i) => (
-              <div
-                key={i}
-                className="absolute inset-y-0 rounded-[3px] bg-muted-foreground/30 dark:bg-muted-foreground/40"
-                style={{ left: `${toPct(block.start)}%`, width: `${toPct(block.end) - toPct(block.start)}%` }}
-                title={`${block.label ? `${block.label} · ` : ''}Busy ${formatDecimalHourLabel(block.start)} – ${formatDecimalHourLabel(block.end)}`}
+        {/* Interactive floating tooltip (anchored above the track, horizontally clamped) */}
+        {activeTooltip && (
+          <div
+            ref={tooltipRef}
+            role="tooltip"
+            style={{
+              left: `${Math.min(72, Math.max(28, activeTooltip.centerPct))}%`,
+              transform: 'translateX(-50%)',
+            }}
+            className="pointer-events-none absolute bottom-full z-30 mb-2 w-max max-w-[min(230px,100%)] rounded-[10px] border border-black/[0.08] bg-popover/95 px-2.5 py-1.5 shadow-[0_6px_20px_-4px_rgba(0,0,0,0.18),0_1px_4px_rgba(0,0,0,0.08)] backdrop-blur-xl dark:border-white/[0.14] dark:shadow-[0_10px_28px_-4px_rgba(0,0,0,0.55)]"
+          >
+            <p className="mac-callout line-clamp-2 font-semibold text-foreground">
+              {activeTooltip.title}
+            </p>
+            <p className="mac-caption mt-0.5 tabular-nums text-muted-foreground">
+              {activeTooltip.timeRange}
+            </p>
+          </div>
+        )}
+
+        {/* Concentric pill track */}
+        <div
+          className={cn(
+            'relative h-[20px] overflow-hidden rounded-full border border-black/[0.06] dark:border-white/[0.10]',
+            isLibCal
+              ? 'bg-foreground/[0.06] dark:bg-white/[0.07]'
+              : 'bg-status-available/[0.16] dark:bg-status-available/[0.19]',
+          )}
+          role="group"
+          aria-label={
+            isLibCal
+              ? `${room.name} bookable blocks between 6 AM and midnight`
+              : `${room.name} bookings between 6 AM and midnight`
+          }
+        >
+          {/* Subtle hourly tick hairlines */}
+          <div aria-hidden className="pointer-events-none absolute inset-0">
+            {HOURLY_LINES.map((hour) => (
+              <span
+                key={hour}
+                className={cn(
+                  'absolute inset-y-0 w-px',
+                  MAJOR_TICK_SET.has(hour)
+                    ? 'bg-black/[0.085] dark:bg-white/[0.11]'
+                    : 'bg-black/[0.04] dark:bg-white/[0.055]',
+                )}
+                style={{ left: `${toPct(hour)}%` }}
               />
             ))}
+          </div>
 
-        {showScheduleLine && (
+          {/* Scheduled visit window band */}
+          {showScheduleLine && scheduleEndHour > scheduleHour && (
+            <button
+              type="button"
+              onMouseEnter={() =>
+                showBlockTooltip('schedule-window', 'Your visit', scheduleHour, scheduleEndHour)
+              }
+              onFocus={() =>
+                showBlockTooltip('schedule-window', 'Your visit', scheduleHour, scheduleEndHour)
+              }
+              onBlur={() => setActiveTooltip((curr) => (curr?.id === 'schedule-window' ? null : curr))}
+              onKeyDown={handleBlockKeyDown}
+              aria-label={`Your visit ${formatDecimalHourLabel(scheduleHour)} – ${formatDecimalHourLabel(scheduleEndHour)}`}
+              className="absolute inset-y-0 z-[5] border-r border-primary/45 bg-primary/[0.16] transition-colors hover:bg-primary/[0.24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary dark:bg-primary/[0.24]"
+              style={{
+                left: `${toPct(scheduleHour)}%`,
+                width: `${Math.max(0.5, toPct(scheduleEndHour) - toPct(scheduleHour))}%`,
+              }}
+            />
+          )}
+
+          {/* Concentric bookable / busy blocks */}
+          {blocks.map((block, i) => {
+            const id = `${isLibCal ? 'libcal' : 'busy'}-${i}`;
+            const title = isLibCal
+              ? 'Bookable slot'
+              : block.label
+                ? parseEventNames(block.label).join(', ')
+                : 'Busy';
+            const timeRange = `${formatDecimalHourLabel(block.start)} – ${formatDecimalHourLabel(block.end)}`;
+            const leftPct = toPct(block.start);
+            const widthPct = toPct(block.end) - leftPct;
+            const isHovered = activeTooltip?.id === id;
+
+            return (
+              <button
+                key={id}
+                type="button"
+                onMouseEnter={() => showBlockTooltip(id, title, block.start, block.end)}
+                onFocus={() => showBlockTooltip(id, title, block.start, block.end)}
+                onBlur={() => setActiveTooltip((curr) => (curr?.id === id ? null : curr))}
+                onClick={() =>
+                  setActiveTooltip((curr) =>
+                    curr?.id === id
+                      ? null
+                      : { id, title, timeRange, centerPct: toPct((block.start + block.end) / 2) },
+                  )
+                }
+                onKeyDown={handleBlockKeyDown}
+                aria-label={`${title} · ${timeRange}`}
+                className={cn(
+                  'absolute inset-y-[2px] z-10 rounded-[6px] transition-[background-color,box-shadow,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/80',
+                  isLibCal
+                    ? 'bg-status-available/65 hover:bg-status-available/85 dark:bg-status-available/60 dark:hover:bg-status-available/80'
+                    : 'bg-muted-foreground/30 hover:bg-muted-foreground/45 dark:bg-muted-foreground/40 dark:hover:bg-muted-foreground/55',
+                  isHovered && 'ring-1 ring-black/15 dark:ring-white/25',
+                )}
+                style={{
+                  left: `${leftPct}%`,
+                  width: `max(4px, ${widthPct}%)`,
+                }}
+              />
+            );
+          })}
+        </div>
+
+        {/* Glowing Apple Blue live "now" / scheduled indicator line + dot cap (outside overflow-hidden track) */}
+        {(showNowLine || showScheduleLine) && (
           <div
-            className="absolute inset-y-0 border-x border-dashed border-foreground/70 bg-foreground/10"
-            style={{ left: `${toPct(scheduleHour)}%`, width: `${toPct(Math.min(DAY_END, scheduleHour + scheduleDurationMin / 60)) - toPct(scheduleHour)}%` }}
-            title={`Your visit ${formatDecimalHourLabel(scheduleHour)} – ${formatDecimalHourLabel(scheduleHour + scheduleDurationMin / 60)}`}
-          />
-        )}
-        {showNowLine && (
-          <div
-            className="absolute inset-y-0 w-0.5 rounded-full bg-primary"
-            style={{ left: `calc(${toPct(nowHour)}% - 1px)` }}
-            title={`Now ${formatDecimalHourLabel(nowHour)}`}
-          />
+            aria-hidden
+            className="pointer-events-none absolute inset-y-0 z-20"
+            style={{
+              left: `calc(${toPct(showNowLine ? nowHour : scheduleHour)}% - 1px)`,
+            }}
+          >
+            <span className="absolute -top-[3px] left-1/2 size-[7px] -translate-x-1/2 rounded-full bg-primary shadow-[0_0_6px_rgba(0,136,255,0.75)] ring-[1.5px] ring-background dark:shadow-[0_0_8px_rgba(0,145,255,0.85)]" />
+            <span className="block h-full w-[2px] rounded-full bg-primary shadow-[0_0_8px_rgba(0,136,255,0.65)] dark:shadow-[0_0_10px_rgba(0,145,255,0.75)]" />
+          </div>
         )}
       </div>
 
-      <div className="mt-2 flex items-center justify-between text-[10px] font-medium leading-none text-muted-foreground">
+      {/* Axis labels */}
+      <div className="mac-caption mt-1.5 flex items-center justify-between tabular-nums text-muted-foreground">
         {TICKS.map((tick) => (
           <span key={tick} className="w-7 text-center first:text-left last:text-right">
             {formatHourTick(tick)}
@@ -176,26 +321,39 @@ export function RoomTimeline({ room }: { room: RoomEntry }) {
         ))}
       </div>
 
-      <div className="mt-2 flex items-center gap-3 text-[10px] font-medium text-muted-foreground">
+      {/* Concise legend */}
+      <div className="mac-caption mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
         {isLibCal ? (
           <>
-            <span className="inline-flex items-center gap-1">
-              <span className="size-2 rounded-[2px] bg-status-available/60" /> Bookable
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-status-available/75" aria-hidden />
+              Bookable
             </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="size-2 rounded-[2px] bg-muted-foreground/30" /> Unavailable
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-muted-foreground/35" aria-hidden />
+              Unavailable
             </span>
           </>
         ) : (
           <>
-            <span className="inline-flex items-center gap-1">
-              <span className="size-2 rounded-[2px] bg-status-available/60" /> Free
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-status-available/75" aria-hidden />
+              Free
             </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="size-2 rounded-[2px] bg-muted-foreground/30" /> Busy
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-muted-foreground/35" aria-hidden />
+              Busy
             </span>
-            {busyBlocks.length === 0 && <span className="italic">No bookings this day</span>}
           </>
+        )}
+        {(showNowLine || showScheduleLine) && (
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2 rounded-full bg-primary" aria-hidden />
+            {showNowLine ? 'Now' : 'Visit'}
+          </span>
+        )}
+        {!isLibCal && busyBlocks.length === 0 && (
+          <span className="italic text-muted-foreground/80">No bookings this day</span>
         )}
       </div>
     </div>

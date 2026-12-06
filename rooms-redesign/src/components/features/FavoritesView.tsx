@@ -97,54 +97,55 @@ export function FavoritesView() {
 
   return (
     <div className="flex h-full w-full max-w-full flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-3">
+      <div className="apple-hairline flex shrink-0 items-center gap-2.5 border-b px-3.5 py-2.5">
         <div className="min-w-0 flex-1">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            Saved
-          </div>
-          <h2 className="text-base font-semibold text-foreground">Favorites</h2>
+          <div className="mac-subhead text-muted-foreground">Saved</div>
+          <h2 className="mac-title3 text-foreground">Favorites</h2>
         </div>
         <CloseButton onClose={() => setFavoritesOpen(false)} label="Close favorites" />
       </div>
-      <div className="rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+      <div className="rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3.5 sm:px-4">
         {!items.length ? (
           <EmptyState
-            icon={<Star className="h-5 w-5" />}
+            icon={<Star className="size-5" strokeWidth={1.75} />}
             title="No favorites yet"
             body="Star a building or room from its detail view and it will show up here for quick access."
           />
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-0.5">
             {items.map((item) => (
               <div
                 key={item.key}
-                className="group flex items-center gap-2 rounded-xl border border-border bg-card p-2 pl-3 transition-colors hover:border-foreground/20"
+                className="group flex items-center gap-1.5 rounded-[10px] px-2 py-[7px] transition-colors hover:bg-foreground/[0.045] active:bg-foreground/[0.08] dark:hover:bg-white/[0.065] dark:active:bg-white/[0.10]"
               >
                 <button
                   type="button"
                   onClick={() => openItem(item)}
                   disabled={item.missing}
-                  className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-50"
+                  className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[8px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
                 >
-                  <span className="text-muted-foreground">
+                  <span
+                    aria-hidden
+                    className="apple-recessed flex size-8 shrink-0 items-center justify-center rounded-[8px] text-muted-foreground transition-colors group-hover:text-foreground"
+                  >
                     {item.kind === 'room' ? (
                       item.subtitle.toLowerCase().includes('library') ? (
-                        <BookOpen className="h-4 w-4" />
+                        <BookOpen className="size-4" strokeWidth={1.75} />
                       ) : (
-                        <DoorOpen className="h-4 w-4" />
+                        <DoorOpen className="size-4" strokeWidth={1.75} />
                       )
                     ) : (
-                      <Building2 className="h-4 w-4" />
+                      <Building2 className="size-4" strokeWidth={1.75} />
                     )}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
                       <StatusDot status={item.status} />
-                      <span className="truncate text-sm font-medium text-foreground">
+                      <span className="mac-headline truncate text-foreground">
                         {item.title}
                       </span>
                     </span>
-                    <span className="block truncate text-xs text-muted-foreground">
+                    <span className="mac-subhead mt-0.5 block truncate tabular-nums text-muted-foreground">
                       {item.missing ? 'Not available right now' : item.subtitle}
                     </span>
                   </span>
@@ -156,9 +157,9 @@ export function FavoritesView() {
                     playSelectionHaptic();
                     toggleFavorite(item.key);
                   }}
-                  className="inline-flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,opacity] hover:bg-foreground/[0.08] hover:text-foreground focus-visible:opacity-100 sm:size-7 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 dark:hover:bg-white/[0.10]"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="size-3.5" strokeWidth={1.75} />
                 </button>
               </div>
             ))}

@@ -107,6 +107,33 @@ export default function AppShell({ children }: { children: ReactNode }) {
     if (index >= 0) setSnapIndex(index);
   };
 
+  const isSidePanel = isWideSidePanel || isLandscapeSidePanel;
+
+  // Global ⌘\ / Ctrl+\ shortcut to toggle the desktop/landscape sidebar.
+  useEffect(() => {
+    if (!isSidePanel) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat) return;
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      if (e.key !== '\\' && e.code !== 'Backslash') return;
+      const target = e.target;
+      if (target instanceof HTMLElement) {
+        if (
+          target.isContentEditable ||
+          target.closest('input, select, textarea, [contenteditable="true"], [contenteditable=""], [role="dialog"], dialog')
+        ) {
+          return;
+        }
+      }
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+      e.preventDefault();
+      const s = useCampusStore.getState();
+      s.setBrowsePanelHidden(!s.browsePanelHidden);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isSidePanel]);
+
   // Give details and secondary panels room, then return to the browse height
   // the user had chosen (peek, middle, or expanded) when they close.
   useEffect(() => useCampusStore.subscribe((state, previous) => {
@@ -122,7 +149,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     }
   }), []);
 
-  if (isWideSidePanel || isLandscapeSidePanel) {
+  if (isSidePanel) {
     return (
       <div className="pointer-events-none fixed inset-0 z-20">
         <motion.button
@@ -131,12 +158,12 @@ export default function AppShell({ children }: { children: ReactNode }) {
           transition={APPLE_SPRING_QUICK}
           onClick={() => setBrowsePanelHidden(!browsePanelHidden)}
           aria-label={browsePanelHidden ? 'Show room browser' : 'Hide room browser'}
-          title={browsePanelHidden ? 'Show rooms' : 'Hide sidebar'}
+          title={browsePanelHidden ? 'Show rooms (⌘\\)' : 'Hide sidebar (⌘\\)'}
           aria-controls="campus-browse-panel"
           aria-expanded={!browsePanelHidden}
           className={browsePanelHidden
-            ? 'apple-glass-hud pointer-events-auto absolute z-10 inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium text-foreground opacity-95 transition-[left,opacity] duration-200 ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
-            : 'apple-glass-hud pointer-events-auto absolute z-10 inline-flex size-8 items-center justify-center rounded-full text-foreground/80 opacity-80 transition-[left,opacity] duration-200 ease-out hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'}
+            ? 'apple-glass-hud pointer-events-auto absolute z-10 inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium text-foreground opacity-95 transition-[left,opacity] duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70'
+            : 'apple-glass-hud pointer-events-auto absolute z-10 inline-flex size-8 items-center justify-center rounded-full text-foreground/80 opacity-85 transition-[left,opacity] duration-200 ease-out hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70'}
           style={{
             top: isLandscapeSidePanel ? '0.5rem' : '1rem',
             left: browsePanelHidden
@@ -148,11 +175,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
         >
           {browsePanelHidden ? (
             <>
-              <PanelLeftOpen className="size-3.5" strokeWidth={1.6} />
+              <PanelLeftOpen className="size-3.5" strokeWidth={1.7} aria-hidden />
               <span>Rooms</span>
             </>
           ) : (
-            <PanelLeftClose className="size-3.5" strokeWidth={1.6} />
+            <PanelLeftClose className="size-3.5" strokeWidth={1.7} aria-hidden />
           )}
         </motion.button>
         <motion.aside
@@ -197,16 +224,16 @@ export default function AppShell({ children }: { children: ReactNode }) {
           className="apple-glass-panel mt-0 h-[100dvh] rounded-t-[24px] pb-[env(safe-area-inset-bottom)] data-[vaul-drawer-direction=bottom]:max-h-[100dvh]"
           handle={
             <div className="relative flex h-11 shrink-0 items-center justify-center px-3">
-              <span aria-hidden className="h-1 w-9 rounded-full bg-foreground/20" />
+              <span aria-hidden className="h-[5px] w-9 rounded-full bg-black/[0.20] dark:bg-white/[0.28]" />
               <button
                 type="button"
                 onClick={() => setSnapIndex(snapIndex === MAP_STOP ? BROWSE_STOP : MAP_STOP)}
-                className="absolute right-3 top-0 inline-flex min-h-11 items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                className="mac-callout absolute right-3 top-0 inline-flex min-h-11 items-center gap-1 rounded-full px-2.5 font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                 aria-label={snapIndex === MAP_STOP
                   ? selected ? `Show details for ${selectedName ?? 'selected place'}` : 'Browse campus places'
                   : 'Explore campus map'}
               >
-                {snapIndex === MAP_STOP ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                {snapIndex === MAP_STOP ? <ChevronUp className="size-3.5" strokeWidth={1.8} /> : <ChevronDown className="size-3.5" strokeWidth={1.8} />}
                 {snapIndex === MAP_STOP ? selected ? 'Details' : 'Browse' : 'Map'}
               </button>
             </div>
@@ -220,19 +247,19 @@ export default function AppShell({ children }: { children: ReactNode }) {
               aria-label={selected
                 ? `Show details for ${selectedName ?? 'selected place'}`
                 : 'Browse campus buildings and rooms'}
-              className="flex w-full items-center gap-3 rounded-lg px-5 pt-1 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
+              className="flex w-full items-center gap-3 rounded-[14px] px-5 pb-1 pt-0.5 text-left transition-colors active:bg-foreground/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
             >
               <span
                 aria-hidden
-                className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_2px_6px_rgba(0,136,255,0.28)]"
+                className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.45),0_2px_6px_rgba(0,136,255,0.28)]"
               >
-                <MapPin className="size-4" strokeWidth={2.2} />
+                <MapPin className="size-4" strokeWidth={1.85} />
               </span>
-              <div>
-                <p className="max-w-[calc(100vw-8.5rem)] truncate text-base font-semibold leading-tight tracking-tight text-foreground" title={selectedName}>
+              <div className="min-w-0 flex-1">
+                <p className="mac-title3 max-w-[calc(100vw-8.5rem)] truncate text-foreground" title={selectedName}>
                   {selected ? selectedName ?? 'Selected place' : 'Campus Rooms'}
                 </p>
-                <p className="max-w-[calc(100vw-8.5rem)] truncate text-xs text-muted-foreground">
+                <p className="mac-subhead mt-0.5 max-w-[calc(100vw-8.5rem)] truncate text-muted-foreground">
                   {selectedRoomBuildingName ?? (selected ? 'Tap to view details' : 'Find buildings & rooms')}
                 </p>
               </div>

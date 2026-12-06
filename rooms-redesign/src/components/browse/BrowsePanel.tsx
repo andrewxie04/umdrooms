@@ -13,6 +13,7 @@ import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { APPLE_SPRING } from '@/lib/motion';
 import { Button } from '@/components/ui/button';
 import { useCampusStore } from '@/lib/store';
+import { cn } from '@/lib/utils';
 import { AppHeader } from './AppHeader';
 import { SearchBar } from './SearchBar';
 import { ModeTabs } from './ModeTabs';
@@ -54,21 +55,23 @@ export function BrowsePanel() {
           {loading.status === 'error' ? (
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-12 text-center">
               <span className="flex size-10 items-center justify-center rounded-full bg-destructive/10">
-                <AlertTriangle className="size-5 text-destructive" />
+                <AlertTriangle className="size-5 text-destructive" strokeWidth={1.75} />
               </span>
-              <p className="mt-4 text-base font-semibold tracking-tight text-foreground">Couldn’t load campus data</p>
-              <p className="mt-1 max-w-[26rem] text-xs text-muted-foreground">
+              <p className="mac-title2 mt-4 text-foreground">Couldn’t load campus data</p>
+              <p className="mac-callout mt-1.5 max-w-[26rem] text-muted-foreground">
                 {loading.error ?? 'Something went wrong while loading availability.'}
               </p>
               <Button onClick={() => void init()} size="sm" className="mt-4 rounded-full">
-                <RefreshCw className="size-3.5" />
+                <RefreshCw className="size-3.5" strokeWidth={1.8} />
                 Retry
               </Button>
             </div>
           ) : (
             <>
-              <SearchBar />
-              <ModeTabs />
+              <div className={cn('shrink-0 transition-[padding] duration-200', collapsed && 'pt-1.5')}>
+                <SearchBar />
+              </div>
+              <ModeTabs scrolled={listScrolled} />
               {showDetail ? <BuildingDetail /> : <BuildingList onScrolledChange={setListScrolled} />}
             </>
           )}

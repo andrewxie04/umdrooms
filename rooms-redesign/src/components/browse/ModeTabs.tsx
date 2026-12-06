@@ -38,7 +38,7 @@ const CAPACITY_OPTIONS: { value: number; label: string }[] = [
   { value: 150, label: '150+' },
 ];
 
-export function ModeTabs() {
+export function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
   const isLandscapeSidePanel = useMediaQuery(LANDSCAPE_SIDE_QUERY);
   const hasSidePanel = useMediaQuery(SIDE_PANEL_QUERY);
   const compactPointerControls = hasSidePanel && !isLandscapeSidePanel;
@@ -66,7 +66,8 @@ export function ModeTabs() {
 
   return (
     <div className={cn(
-      'apple-hairline shrink-0 space-y-2 border-b px-3 pb-2.5 pt-2 sm:px-3.5',
+      'apple-hairline relative z-10 shrink-0 space-y-2 border-b px-3 pb-2.5 pt-2 transition-[border-color,box-shadow] duration-200 sm:px-3.5',
+      scrolled && 'border-black/[0.13] shadow-[0_6px_16px_-8px_rgba(0,0,0,0.12)] dark:border-white/[0.16] dark:shadow-[0_8px_18px_-8px_rgba(0,0,0,0.45)]',
       !hasSidePanel && '!space-y-2 !pb-2 !pt-1.5',
       isLandscapeSidePanel && '!space-y-1.5 !px-3 !pb-2 !pt-1.5',
     )}>
@@ -131,32 +132,57 @@ export function ModeTabs() {
         )}
       </div>
 
-      {viewMode === 'now' && !filtersOpen && hasActiveFilters && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {minDurationMin > 0 && (
-            <button
-              type="button"
-              onClick={() => setMinDuration(0)}
-              aria-label={`Clear ${minDurationMin / 60}h+ minimum duration filter`}
-              className="inline-flex h-6 items-center gap-1 rounded-full border border-primary/35 bg-primary/[0.11] px-2.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/[0.18]"
-            >
-              {minDurationMin / 60}h+ free
-              <X className="size-3 opacity-80" aria-hidden />
-            </button>
-          )}
-          {minCapacity > 0 && (
-            <button
-              type="button"
-              onClick={() => setMinCapacity(0)}
-              aria-label={`Clear ${minCapacity}+ minimum seats filter`}
-              className="inline-flex h-6 items-center gap-1 rounded-full border border-primary/35 bg-primary/[0.11] px-2.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/[0.18]"
-            >
-              {minCapacity}+ seats
-              <X className="size-3 opacity-80" aria-hidden />
-            </button>
-          )}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {viewMode === 'now' && !filtersOpen && hasActiveFilters && (
+          <motion.div
+            key="active-filter-chips"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={APPLE_SPRING_GENTLE}
+            className="-mx-0.5 overflow-hidden px-0.5 py-0.5"
+          >
+            <div className="flex flex-wrap items-center gap-1.5">
+              <AnimatePresence initial={false} mode="popLayout">
+                {minDurationMin > 0 && (
+                  <motion.button
+                    key="chip-duration"
+                    layout
+                    initial={{ opacity: 0, scale: 0.88 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.85 }}
+                    transition={APPLE_SPRING_QUICK}
+                    type="button"
+                    onClick={() => setMinDuration(0)}
+                    aria-label={`Clear ${minDurationMin / 60}h+ minimum duration filter`}
+                    className="inline-flex h-6 items-center gap-1 rounded-full border border-primary/35 bg-primary/[0.11] px-2.5 text-[11px] font-semibold tabular-nums text-primary transition-colors hover:bg-primary/[0.18]"
+                  >
+                    {minDurationMin / 60}h+ free
+                    <X className="size-3 opacity-80" strokeWidth={2.0} aria-hidden />
+                  </motion.button>
+                )}
+                {minCapacity > 0 && (
+                  <motion.button
+                    key="chip-capacity"
+                    layout
+                    initial={{ opacity: 0, scale: 0.88 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.85 }}
+                    transition={APPLE_SPRING_QUICK}
+                    type="button"
+                    onClick={() => setMinCapacity(0)}
+                    aria-label={`Clear ${minCapacity}+ minimum seats filter`}
+                    className="inline-flex h-6 items-center gap-1 rounded-full border border-primary/35 bg-primary/[0.11] px-2.5 text-[11px] font-semibold tabular-nums text-primary transition-colors hover:bg-primary/[0.18]"
+                  >
+                    {minCapacity}+ seats
+                    <X className="size-3 opacity-80" strokeWidth={2.0} aria-hidden />
+                  </motion.button>
+                )}
+              </AnimatePresence>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence initial={false}>
         {viewMode === 'schedule' && (
@@ -183,8 +209,8 @@ export function ModeTabs() {
           {dayFetch.status === 'loading' ? (
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Loader2 className="size-3.5 animate-spin" />
-                <span>
+                <Loader2 className="size-3.5 animate-spin" strokeWidth={1.85} />
+                <span className="tabular-nums">
                   Loading {dayFetch.dateKey ?? 'day'}
                   {dayFetch.totalRooms > 0
                     ? ` — ${dayFetch.completedRooms}/${dayFetch.totalRooms} rooms`
@@ -207,7 +233,7 @@ export function ModeTabs() {
                 onClick={retryDayData}
                 className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
               >
-                <RefreshCw className="size-3" />
+                <RefreshCw className="size-3" strokeWidth={1.85} />
                 Retry
               </button>
             </div>
@@ -237,7 +263,7 @@ export function ModeTabs() {
                     onClick={() => setMinDuration(option.value)}
                     aria-pressed={active}
                     className={cn(
-                      'rounded-full border px-2.5 text-[11px] font-semibold transition-colors',
+                      'rounded-full border px-2.5 text-[11px] font-semibold tabular-nums transition-colors',
                       compactPointerControls ? 'h-7' : 'min-h-9',
                       active
                         ? 'border-primary/40 bg-primary/[0.13] text-primary dark:bg-primary/[0.22]'
@@ -260,7 +286,7 @@ export function ModeTabs() {
                     onClick={() => setMinCapacity(option.value)}
                     aria-pressed={active}
                     className={cn(
-                      'rounded-full border px-2.5 text-[11px] font-semibold transition-colors',
+                      'rounded-full border px-2.5 text-[11px] font-semibold tabular-nums transition-colors',
                       compactPointerControls ? 'h-7' : 'min-h-9',
                       active
                         ? 'border-primary/40 bg-primary/[0.13] text-primary dark:bg-primary/[0.22]'

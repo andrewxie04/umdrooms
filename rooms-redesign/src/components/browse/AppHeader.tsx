@@ -181,7 +181,7 @@ export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
                     })}
                   </div>
                   <div className="apple-hairline my-1.5 border-t pt-1.5">
-                    <p className="mac-caption px-2.5 pb-1 font-semibold text-muted-foreground">
+                    <p className="mac-section-header px-2.5 pb-1 text-muted-foreground">
                       More on map
                     </p>
                     <div className="space-y-0.5">
@@ -210,9 +210,9 @@ export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
                         setLayersOpen(false);
                         setLegendOpen(true);
                       }}
-                      className="flex h-7 w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[12px] font-medium text-muted-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
+                      className="group flex h-7 w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[12px] font-medium text-muted-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
                     >
-                      <Info className="size-3.5 shrink-0" strokeWidth={1.75} />
+                      <Info className="size-3.5 shrink-0 transition-colors group-hover:text-primary-foreground" strokeWidth={1.75} />
                       <span>Map guide & credits</span>
                     </button>
                   </div>

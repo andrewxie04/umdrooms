@@ -3,9 +3,9 @@ import { scheduleEnd, campusFormat } from '@/lib/schedule';
 // status (with a 'Free until' badge and time remaining in Now mode),
 // capacity, a favorite star, a 'Book' badge for LibCal-sourced rooms (emits
 // the room selection for the features agent's booking flow), and expands to
-// reveal the RoomTimeline plus the live-site parity detail card: share action,
-// type/floor/capacity grid, feature chips, and the day's event list with
-// per-event expand/collapse.
+// reveal the RoomTimeline plus the macOS Inspector-style detail card: share
+// action, grouped inset hairline metadata block, feature chips, and the day's
+// event list with per-event expand/collapse.
 
 import { memo, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -56,6 +56,7 @@ export const RoomRow = memo(function RoomRow({
   onBook: (roomId: string) => void;
 }) {
   const viewMode = useCampusStore((s) => s.viewMode);
+  const [overflowVisible, setOverflowVisible] = useState(true);
 
   const isLibCal = room.raw?.source === 'libcal';
   const bookingAction = room.status === 'available' ? 'Book' : 'See times';
@@ -84,12 +85,12 @@ export const RoomRow = memo(function RoomRow({
   if (Number.isFinite(capacity) && capacity > 0) {
     metaParts.push(`${capacity} seat${capacity === 1 ? '' : 's'}`);
   }
-  // Legacy colors: closed = neutral gray, bookable-later = accent blue.
+  // Closed = neutral gray, bookable-later = Apple System Blue.
   const statusDotClass =
     engineStatus === 'Closed'
       ? STATUS_DOT_CLASS.unknown
       : engineStatus === 'Bookable Later'
-        ? 'bg-sky-500'
+        ? 'bg-primary'
         : STATUS_DOT_CLASS[room.status];
 
   // Ported from legacy handleShareRoom: navigator.share with clipboard
@@ -150,13 +151,13 @@ export const RoomRow = memo(function RoomRow({
           ? '!border-primary/40 bg-primary/[0.06]'
           : 'hover:bg-white/85 dark:hover:bg-white/[0.09]',
         expanded && !selected && 'bg-white/85 dark:bg-white/[0.09]',
-        !expanded && !selected && room.status !== 'available' && room.status !== 'opening-soon' && 'opacity-70 hover:opacity-100',
+        !expanded && !selected && room.status !== 'available' && room.status !== 'opening-soon' && 'opacity-75 hover:opacity-100',
       )}
     >
       <div
         className={cn(
-          'relative flex w-full select-none flex-wrap items-center gap-2 rounded-[12px] px-3 py-2 text-left sm:gap-2.5',
-          isLibCal && 'max-[359px]:grid max-[359px]:grid-cols-[10px_minmax(0,1fr)_44px_16px] max-[359px]:gap-x-2 max-[359px]:gap-y-1.5',
+          'relative flex w-full select-none flex-wrap items-center gap-2 rounded-[12px] px-3 py-2.5 text-left sm:gap-2.5',
+          isLibCal && 'max-[359px]:grid max-[359px]:grid-cols-[10px_minmax(0,1fr)_44px_20px] max-[359px]:gap-x-2 max-[359px]:gap-y-1.5',
         )}
       >
         <button
@@ -172,70 +173,78 @@ export const RoomRow = memo(function RoomRow({
         />
         <span className={cn('pointer-events-none min-w-0 flex-1', isLibCal && 'max-[359px]:col-[2/5] max-[359px]:row-1')}>
           <span className="mac-headline line-clamp-2 text-foreground">{room.name}</span>
-          <span className="mac-subhead mt-0.5 flex flex-wrap gap-x-1.5 gap-y-0.5 text-muted-foreground">
+          <span className="mac-subhead mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums text-muted-foreground">
             {(showFreeUntil ? metaParts.slice(1) : metaParts).map((part) => (
               <span key={part} className="whitespace-nowrap">{part}</span>
             ))}
           </span>
-
         </span>
 
-        {isLibCal && (
+        <div
+          className={cn(
+            'flex shrink-0 items-center gap-1',
+            isLibCal && 'max-[359px]:contents',
+          )}
+        >
+          {isLibCal && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.94 }}
+              transition={APPLE_SPRING_QUICK}
+              onClick={() => onBook(room.id)}
+              aria-label={`${bookingAction} ${room.name}`}
+              className="relative z-10 inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-primary/35 bg-primary/[0.12] px-2.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/[0.18] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary dark:bg-primary/[0.22] max-[359px]:col-start-2 max-[359px]:row-start-2 max-[359px]:justify-self-start"
+            >
+              <BookOpen className="size-3" strokeWidth={1.75} />
+              {bookingAction}
+            </motion.button>
+          )}
+
           <motion.button
             type="button"
-            whileTap={{ scale: 0.94 }}
+            whileTap={{ scale: 0.85 }}
             transition={APPLE_SPRING_QUICK}
-            onClick={() => onBook(room.id)}
-            aria-label={`${bookingAction} ${room.name}`}
-            className="relative z-10 inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-primary/35 bg-primary/[0.12] px-2.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/[0.18] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary dark:bg-primary/[0.22] max-[359px]:col-start-2 max-[359px]:row-start-2 max-[359px]:justify-self-start"
+            aria-label={isFavorite ? `Remove ${room.name} from favorites` : `Add ${room.name} to favorites`}
+            aria-pressed={isFavorite}
+            onClick={() => onToggleFavorite(room.id)}
+            className={cn(
+              'relative z-10 inline-flex size-7 shrink-0 items-center justify-center rounded-full transition-[color,background-color,opacity] duration-150 hover:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+              isLibCal && 'max-[359px]:col-start-3 max-[359px]:row-start-2',
+              isFavorite
+                ? 'text-status-opening-soon'
+                : 'text-muted-foreground/45 hover:text-muted-foreground sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100',
+              expanded && !isFavorite && 'sm:opacity-100',
+            )}
           >
-            <BookOpen className="size-3" strokeWidth={1.75} />
-            {bookingAction}
+            <Star className={cn('size-3.5', isFavorite && 'fill-current')} strokeWidth={1.65} />
           </motion.button>
-        )}
 
-        <motion.button
-          type="button"
-          whileTap={{ scale: 0.85 }}
-          transition={APPLE_SPRING_QUICK}
-          aria-label={isFavorite ? `Remove ${room.name} from favorites` : `Add ${room.name} to favorites`}
-          aria-pressed={isFavorite}
-          onClick={() => onToggleFavorite(room.id)}
-          className={cn(
-            'relative z-10 inline-flex size-8 shrink-0 items-center justify-center rounded-full transition-[colors,opacity] hover:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
-            isLibCal && 'max-[359px]:col-start-3 max-[359px]:row-start-2',
-            isFavorite
-              ? 'text-status-opening-soon'
-              : 'text-muted-foreground/45 hover:text-muted-foreground sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100'
-          )}
-        >
-          <Star className={cn('size-3.5', isFavorite && 'fill-current')} strokeWidth={1.65} />
-        </motion.button>
+          <motion.span
+            animate={{ rotate: expanded ? 180 : 0 }}
+            transition={APPLE_SPRING_QUICK}
+            className={cn(
+              'pointer-events-none inline-flex size-5 shrink-0 items-center justify-center text-muted-foreground/75 transition-colors group-hover:text-foreground',
+              isLibCal && 'max-[359px]:col-start-4 max-[359px]:row-start-2',
+            )}
+          >
+            <ChevronDown className="size-3.5" strokeWidth={1.75} />
+          </motion.span>
+        </div>
 
-        <motion.span
-          animate={{ rotate: expanded ? 180 : 0 }}
-          transition={APPLE_SPRING_QUICK}
-          className={cn(
-            'pointer-events-none inline-flex shrink-0 text-muted-foreground',
-            isLibCal && 'max-[359px]:col-start-4 max-[359px]:row-start-2',
-          )}
-        >
-          <ChevronDown className="size-3.5" strokeWidth={1.75} />
-        </motion.span>
-          {showFreeUntil && (
-            <span
-              className="pointer-events-none flex basis-full flex-wrap items-center gap-x-2 gap-y-1 pl-4 text-[11px] leading-tight max-[359px]:col-span-full max-[359px]:row-start-3"
-              title={isLibCal ? 'Based on bookable times; reservation required.' : 'Based on the posted schedule and operating hours.'}
-            >
-              <span className="inline-flex whitespace-nowrap items-center gap-1 rounded-full bg-status-available/[0.13] px-2.5 py-0.5 font-semibold text-status-available dark:bg-status-available/[0.20]">
-                <Clock3 className="size-3 shrink-0" aria-hidden />
-                Free until {room.availableUntil}
-              </span>
-              {room.availableHours != null && room.availableHours > 0 && (
-                <span className="text-muted-foreground">{remainingLabel}</span>
-              )}
+        {showFreeUntil && (
+          <span
+            className="pointer-events-none flex basis-full flex-wrap items-center gap-x-2 gap-y-1 pl-4 max-[359px]:col-span-full max-[359px]:row-start-3"
+            title={isLibCal ? 'Based on bookable times; reservation required.' : 'Based on the posted schedule and operating hours.'}
+          >
+            <span className="mac-caption inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-status-available/25 bg-status-available/[0.12] px-2 py-0.5 font-semibold tabular-nums text-status-available dark:border-status-available/30 dark:bg-status-available/[0.18]">
+              <Clock3 className="size-3 shrink-0" strokeWidth={1.85} aria-hidden />
+              Free until {room.availableUntil}
             </span>
-          )}
+            {room.availableHours != null && room.availableHours > 0 && (
+              <span className="mac-caption tabular-nums text-muted-foreground">{remainingLabel}</span>
+            )}
+          </span>
+        )}
       </div>
 
       <AnimatePresence initial={false}>
@@ -246,7 +255,14 @@ export const RoomRow = memo(function RoomRow({
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
             transition={APPLE_SPRING_GENTLE}
-            className="apple-hairline overflow-hidden border-t"
+            onAnimationStart={() => setOverflowVisible(false)}
+            onAnimationComplete={() => {
+              if (expanded) setOverflowVisible(true);
+            }}
+            className={cn(
+              'apple-hairline border-t',
+              expanded && overflowVisible ? 'overflow-visible' : 'overflow-hidden',
+            )}
           >
             <div className="px-3 pb-3 pt-3">
               <RoomTimeline room={room} />
@@ -256,9 +272,9 @@ export const RoomRow = memo(function RoomRow({
                 <button
                   type="button"
                   onClick={handleShare}
-                  className="apple-recessed inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-foreground transition-colors hover:bg-foreground/[0.08]"
+                  className="apple-recessed mac-callout inline-flex h-7 items-center gap-1.5 rounded-full px-3 font-semibold text-foreground transition-colors hover:bg-foreground/[0.08]"
                 >
-                  <Share2 className="size-3" />
+                  <Share2 className="size-3" strokeWidth={1.75} />
                   {viewMode === 'schedule' ? 'Share Room & Time' : 'Share Room'}
                 </button>
                 {/* Supplemental source links (legacy Sidebar.js:3115-3130). */}
@@ -268,9 +284,9 @@ export const RoomRow = memo(function RoomRow({
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={(e) => e.stopPropagation()}
-                    className="apple-recessed inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-foreground transition-colors hover:bg-foreground/[0.08]"
+                    className="apple-recessed mac-callout inline-flex h-7 items-center gap-1.5 rounded-full px-3 font-semibold text-foreground transition-colors hover:bg-foreground/[0.08]"
                   >
-                    <ExternalLink className="size-3" />
+                    <ExternalLink className="size-3" strokeWidth={1.75} />
                     {room.raw?.source_label || 'Official Source'}
                   </a>
                 )}
@@ -282,9 +298,9 @@ export const RoomRow = memo(function RoomRow({
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      className="apple-recessed inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-foreground transition-colors hover:bg-foreground/[0.08]"
+                      className="apple-recessed mac-callout inline-flex h-7 items-center gap-1.5 rounded-full px-3 font-semibold text-foreground transition-colors hover:bg-foreground/[0.08]"
                     >
-                      <ExternalLink className="size-3" />
+                      <ExternalLink className="size-3" strokeWidth={1.75} />
                       {room.raw?.source_secondary_label || 'More Info'}
                     </a>
                   )}
@@ -297,26 +313,7 @@ export const RoomRow = memo(function RoomRow({
   );
 });
 
-// --- Detail grid: TYPE / FLOOR / CAPACITY / FEATURES (live-site parity) ----
-
-function DetailItem({
-  label,
-  wide,
-  children,
-}: {
-  label: string;
-  wide?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className={cn('min-w-0', wide && 'col-span-2')}>
-      <span className="block text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-        {label}
-      </span>
-      <div className="mt-0.5">{children}</div>
-    </div>
-  );
-}
+// --- Inspector metadata block: Type / Floor / Capacity / Features --------
 
 function RoomDetailGrid({
   room,
@@ -328,6 +325,7 @@ function RoomDetailGrid({
   capacity: number;
 }) {
   const type = isLibCal ? 'Study Room' : room.raw?.type || 'Classroom';
+  const showCapacity = Number.isFinite(capacity) && capacity > 0 && !isLibCal;
   const featureTags = isLibCal
     ? [
         ...(Number.isFinite(capacity) && capacity > 0 ? [`Capacity ${capacity}`] : []),
@@ -341,55 +339,85 @@ function RoomDetailGrid({
   const noteLines = getRoomNoteLines(room);
 
   return (
-    <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-3 rounded-md border border-border/60 bg-muted/35 p-3">
-      <DetailItem label="Type">
-        <span className="text-xs font-medium text-foreground">{type}</span>
-      </DetailItem>
-      <DetailItem label="Floor">
-        <span className="text-xs font-medium text-foreground">{getRoomFloor(room)}</span>
-      </DetailItem>
-      {Number.isFinite(capacity) && capacity > 0 && !isLibCal && (
-        <DetailItem label="Capacity">
-          <span className="text-xs font-medium text-foreground">{capacity} people</span>
-        </DetailItem>
+    <div className="apple-hairline mt-3 divide-y rounded-[10px] border bg-black/[0.025] dark:bg-white/[0.035]">
+      <div className="apple-hairline grid grid-cols-2 divide-x">
+        <div className="min-w-0 px-3 py-2">
+          <span className="mac-caption block uppercase tracking-[0.04em] text-muted-foreground">
+            Type
+          </span>
+          <span className="mac-callout mt-0.5 block truncate font-medium text-foreground">
+            {type}
+          </span>
+        </div>
+        <div className="min-w-0 px-3 py-2">
+          <span className="mac-caption block uppercase tracking-[0.04em] text-muted-foreground">
+            Floor
+          </span>
+          <span className="mac-callout mt-0.5 block font-medium tabular-nums text-foreground">
+            {getRoomFloor(room)}
+          </span>
+        </div>
+      </div>
+
+      {showCapacity && (
+        <div className="flex items-center justify-between gap-3 px-3 py-2">
+          <span className="mac-caption uppercase tracking-[0.04em] text-muted-foreground">
+            Capacity
+          </span>
+          <span className="mac-callout font-medium tabular-nums text-foreground">
+            {capacity} {capacity === 1 ? 'person' : 'people'}
+          </span>
+        </div>
       )}
-      <DetailItem label={isLibCal ? 'Details' : 'Features'} wide>
+
+      <div className="px-3 py-2">
+        <span className="mac-caption block uppercase tracking-[0.04em] text-muted-foreground">
+          {isLibCal ? 'Details' : 'Features'}
+        </span>
         {featureTags.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5">
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
             {featureTags.map((tag) => (
               <span
                 key={tag}
-                className="rounded-full border border-border/60 bg-background px-2 py-0.5 text-[11px] font-medium text-foreground/80"
+                className="apple-hairline mac-caption rounded-full border bg-background/75 px-2 py-0.5 tabular-nums text-foreground/85 dark:bg-white/[0.07]"
               >
                 {tag}
               </span>
             ))}
           </div>
         ) : (
-          <span className="text-xs text-muted-foreground">None listed</span>
+          <span className="mac-subhead mt-0.5 block text-muted-foreground">None listed</span>
         )}
-      </DetailItem>
+      </div>
+
       {hoursLines.length > 0 && (
-        <DetailItem label="Hours" wide>
-          <div className="space-y-0.5">
+        <div className="px-3 py-2">
+          <span className="mac-caption block uppercase tracking-[0.04em] text-muted-foreground">
+            Hours
+          </span>
+          <div className="mt-0.5 space-y-0.5">
             {hoursLines.map((line) => (
-              <span key={line} className="block text-xs font-medium text-foreground">
+              <span key={line} className="mac-callout block font-medium tabular-nums text-foreground">
                 {line}
               </span>
             ))}
           </div>
-        </DetailItem>
+        </div>
       )}
+
       {noteLines.length > 0 && (
-        <DetailItem label="Notes" wide>
-          <div className="space-y-0.5">
+        <div className="px-3 py-2">
+          <span className="mac-caption block uppercase tracking-[0.04em] text-muted-foreground">
+            Notes
+          </span>
+          <div className="mt-0.5 space-y-0.5">
             {noteLines.map((line) => (
-              <span key={line} className="block text-xs text-foreground/90">
+              <span key={line} className="mac-subhead block text-foreground/90">
                 {line}
               </span>
             ))}
           </div>
-        </DetailItem>
+        </div>
       )}
     </div>
   );
@@ -465,11 +493,11 @@ function RoomEventList({ room, isLibCal }: { room: RoomEntry; isLibCal: boolean 
 
   return (
     <div className="mt-3">
-      <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+      <span className="mac-section-header block text-muted-foreground">
         {isLibCal ? 'Available Blocks' : viewMode === 'now' ? "Today's Events" : 'Events'}
       </span>
       {rows.length === 0 ? (
-        <p className="mt-1 text-xs italic text-muted-foreground">
+        <p className="mac-subhead mt-1 italic text-muted-foreground">
           {isLibCal ? 'No bookable times on this date' : 'No events scheduled'}
         </p>
       ) : (
@@ -484,14 +512,16 @@ function RoomEventList({ room, isLibCal }: { room: RoomEntry; isLibCal: boolean 
               <div
                 key={row.key}
                 className={cn(
-                  'flex items-baseline gap-2.5 rounded-md px-2 py-1.5 text-xs',
-                  row.isActive ? 'bg-status-available/10' : 'bg-muted/40'
+                  'mac-callout flex items-baseline gap-2.5 rounded-[8px] px-2.5 py-1.5',
+                  row.isActive
+                    ? 'border border-status-available/25 bg-status-available/[0.10]'
+                    : 'bg-black/[0.03] dark:bg-white/[0.04]',
                 )}
               >
-                <span className="shrink-0 tabular-nums font-medium text-foreground/90">
+                <span className="shrink-0 font-medium tabular-nums text-foreground/90">
                   {row.startLabel} – {row.endLabel}
                 </span>
-                <span className="min-w-0 flex-1 text-muted-foreground">
+                <span className="min-w-0 flex-1 font-normal text-muted-foreground">
                   {visibleNames.join(', ') || 'Busy'}
                   {canToggle && (
                     <button
@@ -504,7 +534,7 @@ function RoomEventList({ room, isLibCal }: { room: RoomEntry; isLibCal: boolean 
                   )}
                 </span>
                 {row.isActive && (
-                  <span className="shrink-0 rounded-full bg-status-available/15 px-1.5 py-0.5 text-[10px] font-medium text-status-available">
+                  <span className="mac-caption shrink-0 rounded-full bg-status-available/15 px-1.5 py-0.5 font-semibold text-status-available">
                     Now
                   </span>
                 )}

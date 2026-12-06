@@ -16,6 +16,7 @@ import type { MapBuildingPlace } from '@/lib/mapPlaces';
 import { LANDSCAPE_SIDE_QUERY, SIDE_PANEL_QUERY } from '@/components/shell/layout';
 import type { BuildingEntry, DiningHall, ParkingLot, RoomEntry } from '@/types/campus';
 import {
+  STATUS_DOT_CLASS,
   buildingMatchesQuery,
   matchRoom,
   normalizeSearchText,
@@ -76,13 +77,20 @@ function roomResultRank(result: RoomResult, query: string): number {
   return result.matchedEventName ? 4 : 3;
 }
 
+function isApplePlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+}
+
 export function SearchBar() {
   const isLandscapeSidePanel = useMediaQuery(LANDSCAPE_SIDE_QUERY);
   const hasSidePanel = useMediaQuery(SIDE_PANEL_QUERY);
+  const compactDesktop = hasSidePanel && !isLandscapeSidePanel;
   const buildings = useCampusStore((s) => s.buildings);
   const dining = useCampusStore((s) => s.dining);
   const parking = useCampusStore((s) => s.parking);
   const loadingStatus = useCampusStore((s) => s.loading.status);
+  const viewMode = useCampusStore((s) => s.viewMode);
   const searchQuery = useCampusStore((s) => s.searchQuery);
   const setSearchQuery = useCampusStore((s) => s.setSearchQuery);
   const activeDateKey = useCampusStore((s) => s.activeDateKey);
@@ -90,6 +98,7 @@ export function SearchBar() {
   const expandMobileSheet = useExpandMobileSheet();
 
   const [open, setOpen] = useState(false);
+  const [focused, setFocused] = useState(false);
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [activeResult, setActiveResult] = useState({ query: deferredSearchQuery, index: 0 });
   const activeIndex = activeResult.query === deferredSearchQuery ? activeResult.index : 0;
@@ -100,6 +109,7 @@ export function SearchBar() {
     });
   };
   const rootRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const ready = loadingStatus === 'ready';
@@ -180,6 +190,51 @@ export function SearchBar() {
     };
   }, [buildings, dining, parking, deferredSearchQuery, activeDateKey, ready, hasSidePanel]);
 
+  // Spotlight-grade global shortcut: Cmd/Ctrl+K or bare '/' (outside text inputs).
+  useEffect(() => {
+    const onGlobalKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !ready) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) return;
+      const isCmdOrCtrlK =
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        event.key.toLowerCase() === 'k';
+      const target = event.target;
+      const inEditable =
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT');
+      const isBareSlash =
+        event.key === '/' &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !inEditable;
+
+      if (!isCmdOrCtrlK && !isBareSlash) return;
+
+      event.preventDefault();
+      const focusAndSelect = () => {
+        const input = inputRef.current;
+        if (!input || input.disabled) return;
+        input.focus();
+        input.select();
+        setOpen(true);
+        expandMobileSheet();
+      };
+      if (useCampusStore.getState().browsePanelHidden) {
+        useCampusStore.getState().setBrowsePanelHidden(false);
+        requestAnimationFrame(focusAndSelect);
+        return;
+      }
+      focusAndSelect();
+    };
+    document.addEventListener('keydown', onGlobalKeyDown);
+    return () => document.removeEventListener('keydown', onGlobalKeyDown);
+  }, [ready, expandMobileSheet]);
+
   // Close the dropdown on outside pointer down.
   useEffect(() => {
     if (!open) return;
@@ -248,12 +303,15 @@ export function SearchBar() {
 
   const showDropdown = open && ready && normalizeSearchText(searchQuery).length > 0
     && (hasSidePanel || flatResults.length > 0);
+  const showShortcutBadge = ready && compactDesktop && !searchQuery && !focused;
+  const shortcutLabel = isApplePlatform() ? '⌘K' : 'Ctrl K';
 
   return (
     <div ref={rootRef} className={cn('relative shrink-0 px-3 pt-1.5 sm:px-3.5', !hasSidePanel && '!pt-2', isLandscapeSidePanel && '!px-3 !pt-1.5')}>
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" strokeWidth={1.85} />
         <input
+          ref={inputRef}
           type="text"
           value={searchQuery}
           disabled={!ready}
@@ -262,8 +320,12 @@ export function SearchBar() {
             setOpen(true);
           }}
           onFocus={() => {
+            setFocused(true);
             setOpen(true);
             expandMobileSheet();
+          }}
+          onBlur={() => {
+            setFocused(false);
           }}
           onKeyDown={onKeyDown}
           placeholder={ready ? 'Places, rooms, classes…' : 'Loading campus…'}
@@ -274,8 +336,19 @@ export function SearchBar() {
           aria-activedescendant={
             showDropdown && flatResults[activeIndex] ? `search-result-${activeIndex}` : undefined
           }
-          className="apple-recessed h-9 w-full rounded-full pl-8 pr-9 text-base text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground/80 focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60 sm:h-[30px] sm:text-[13px] sm:leading-[16px] sm:tracking-[-0.006em]"
+          className={cn(
+            'apple-recessed h-9 w-full rounded-full pl-8 text-base text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground/80 focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60 sm:h-[30px] sm:text-[13px] sm:leading-[16px] sm:tracking-[-0.006em]',
+            showShortcutBadge ? 'pr-14' : 'pr-9',
+          )}
         />
+        {showShortcutBadge && (
+          <kbd
+            aria-hidden
+            className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 items-center rounded-[5px] border border-black/[0.08] bg-black/[0.045] px-1.5 py-[1px] font-sans text-[10.5px] font-medium leading-[14px] tracking-[0.01em] text-muted-foreground/75 dark:border-white/[0.11] dark:bg-white/[0.07] sm:inline-flex"
+          >
+            {shortcutLabel}
+          </kbd>
+        )}
         {searchQuery && (
           <button
             type="button"
@@ -283,6 +356,7 @@ export function SearchBar() {
             onClick={() => {
               setSearchQuery('');
               setOpen(false);
+              inputRef.current?.focus();
             }}
             className="group absolute right-1 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-primary"
           >
@@ -296,188 +370,322 @@ export function SearchBar() {
       <AnimatePresence>
         {showDropdown && (
           <motion.div
-            id="rooms-search-results"
-            role="listbox"
-            ref={listRef}
             initial={{ opacity: 0, y: -6, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, scale: 0.98 }}
             transition={APPLE_SPRING_QUICK}
             className={cn(
-              'apple-glass-hud absolute inset-x-3 top-full z-30 mt-2 max-h-80 overflow-y-auto rounded-[16px] p-[5px] sm:inset-x-3.5',
+              'apple-glass-hud absolute inset-x-3 top-full z-30 mt-2 flex max-h-80 flex-col overflow-hidden rounded-[16px] sm:inset-x-3.5',
               isLandscapeSidePanel && '!inset-x-3 !max-h-[calc(100dvh-9.5rem)]',
             )}
           >
-          {flatResults.length === 0 && (
-            <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-              No matches for “{searchQuery.trim()}”
-            </p>
-          )}
+            <div
+              id="rooms-search-results"
+              role="listbox"
+              ref={listRef}
+              className="rooms-scroll min-h-0 flex-1 overflow-y-auto p-[5px]"
+            >
+              {flatResults.length === 0 && (
+                <p className="mac-callout px-3 py-6 text-center text-muted-foreground">
+                  No matches for “{searchQuery.trim()}”
+                </p>
+              )}
 
-          {buildingResults.length > 0 && (
-            <div className="mb-1">
-              <p className="px-2.5 pb-1 pt-1.5 text-[10.5px] font-semibold text-muted-foreground">
-                Buildings
-              </p>
-              {buildingResults.map((result) => {
-                const index = flatResults.indexOf(result);
-                return (
-                  <button
-                    key={resultKey(result)}
-                    id={`search-result-${index}`}
-                    data-result-index={index}
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => activate(result)}
-                    className={cn(
-                      'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors',
-                      index === activeIndex ? 'bg-primary/[0.12] text-primary dark:bg-primary/[0.20]' : 'text-foreground'
-                    )}
-                  >
-                    <Building2 className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate font-medium">{result.building.name}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">{result.building.code}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {residenceResults.length > 0 && (
-            <div className="mb-1">
-              <p className="px-2.5 pb-1 pt-1.5 text-[10.5px] font-semibold text-muted-foreground">
-                Residence halls
-              </p>
-              {residenceResults.map((result) => {
-                const index = flatResults.indexOf(result);
-                return (
-                  <button
-                    key={resultKey(result)}
-                    id={`search-result-${index}`}
-                    data-result-index={index}
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => activate(result)}
-                    className={cn(
-                      'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors',
-                      index === activeIndex ? 'bg-primary/[0.12] text-primary dark:bg-primary/[0.20]' : 'text-foreground',
-                    )}
-                  >
-                    <House className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate font-medium">{result.hall.name}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">{result.hall.community}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {placeResults.length > 0 && (
-            <div className="mb-1">
-              <p className="px-2.5 pb-1 pt-1.5 text-[10.5px] font-semibold text-muted-foreground">
-                Dining & parking
-              </p>
-              {placeResults.map((result) => {
-                const index = flatResults.indexOf(result);
-                const Icon = result.type === 'dining' ? UtensilsCrossed : CarFront;
-                return (
-                  <button
-                    key={resultKey(result)}
-                    id={`search-result-${index}`}
-                    data-result-index={index}
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => activate(result)}
-                    className={cn(
-                      'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors',
-                      index === activeIndex ? 'bg-primary/[0.12] text-primary dark:bg-primary/[0.20]' : 'text-foreground',
-                    )}
-                  >
-                    <Icon className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate font-medium">{result.place.name}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {result.type === 'dining' ? 'Dining' : 'Parking'}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {mapResults.length > 0 && (
-            <div className="mb-1">
-              <p className="px-2.5 pb-1 pt-1.5 text-[10.5px] font-semibold text-muted-foreground">
-                On the map
-              </p>
-              {mapResults.map((result) => {
-                const index = flatResults.indexOf(result);
-                return (
-                  <button
-                    key={resultKey(result)}
-                    id={`search-result-${index}`}
-                    data-result-index={index}
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => activate(result)}
-                    className={cn(
-                      'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors',
-                      index === activeIndex ? 'bg-primary/[0.12] text-primary dark:bg-primary/[0.20]' : 'text-foreground',
-                    )}
-                  >
-                    <Building2 className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate font-medium">{result.place.name}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">{result.place.code ?? 'Map'}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {roomResults.length > 0 && (
-            <div>
-              <p className="px-2.5 pb-1 pt-1.5 text-[10.5px] font-semibold text-muted-foreground">
-                Rooms
-              </p>
-              {roomResults.map((result) => {
-                const index = flatResults.indexOf(result);
-                return (
-                  <button
-                    key={resultKey(result)}
-                    id={`search-result-${index}`}
-                    data-result-index={index}
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => activate(result)}
-                    className={cn(
-                      'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors',
-                      index === activeIndex ? 'bg-primary/[0.12] text-primary dark:bg-primary/[0.20]' : 'text-foreground'
-                    )}
-                  >
-                    <DoorOpen className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">
-                        {result.room.name}
-                        <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                          {result.building.code}
+              {buildingResults.length > 0 && (
+                <div className="mb-1">
+                  <p className="mac-section-header px-2.5 pb-1 pt-1.5 text-muted-foreground">
+                    Buildings
+                  </p>
+                  {buildingResults.map((result) => {
+                    const index = flatResults.indexOf(result);
+                    const isActive = index === activeIndex;
+                    const countText =
+                      viewMode === 'all'
+                        ? `${result.building.code} · ${result.building.totalRooms}`
+                        : result.building.dataIssue
+                          ? result.building.code
+                          : `${result.building.code} · ${result.building.availableRooms}/${result.building.totalRooms}`;
+                    return (
+                      <button
+                        key={resultKey(result)}
+                        id={`search-result-${index}`}
+                        data-result-index={index}
+                        role="option"
+                        aria-selected={isActive}
+                        onMouseEnter={() => setActiveIndex(index)}
+                        onClick={() => activate(result)}
+                        className={cn(
+                          'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left text-[13px] leading-[16px] transition-colors',
+                          isActive ? 'bg-primary text-primary-foreground' : 'text-foreground',
+                        )}
+                      >
+                        <Building2
+                          className={cn(
+                            'size-4 shrink-0 transition-colors',
+                            isActive ? 'text-primary-foreground' : 'text-muted-foreground',
+                          )}
+                          strokeWidth={1.75}
+                        />
+                        <span className="min-w-0 flex-1 truncate font-medium">{result.building.name}</span>
+                        <span className="flex shrink-0 items-center gap-1.5">
+                          <span
+                            aria-hidden
+                            className={cn(
+                              'size-1.5 rounded-full',
+                              isActive ? 'bg-primary-foreground/90' : STATUS_DOT_CLASS[result.building.status],
+                            )}
+                          />
+                          <span
+                            className={cn(
+                              'text-xs tabular-nums transition-colors',
+                              isActive ? 'text-primary-foreground/85' : 'text-muted-foreground',
+                            )}
+                          >
+                            {countText}
+                          </span>
                         </span>
-                      </span>
-                      {result.matchedEventName && (
-                        <span className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted-foreground">
-                          <Clock3 className="size-3 shrink-0" />
-                          {result.matchedEventName}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {residenceResults.length > 0 && (
+                <div className="mb-1">
+                  <p className="mac-section-header px-2.5 pb-1 pt-1.5 text-muted-foreground">
+                    Residence halls
+                  </p>
+                  {residenceResults.map((result) => {
+                    const index = flatResults.indexOf(result);
+                    const isActive = index === activeIndex;
+                    return (
+                      <button
+                        key={resultKey(result)}
+                        id={`search-result-${index}`}
+                        data-result-index={index}
+                        role="option"
+                        aria-selected={isActive}
+                        onMouseEnter={() => setActiveIndex(index)}
+                        onClick={() => activate(result)}
+                        className={cn(
+                          'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left text-[13px] leading-[16px] transition-colors',
+                          isActive ? 'bg-primary text-primary-foreground' : 'text-foreground',
+                        )}
+                      >
+                        <House
+                          className={cn(
+                            'size-4 shrink-0 transition-colors',
+                            isActive ? 'text-primary-foreground' : 'text-muted-foreground',
+                          )}
+                          strokeWidth={1.75}
+                        />
+                        <span className="min-w-0 flex-1 truncate font-medium">{result.hall.name}</span>
+                        <span
+                          className={cn(
+                            'shrink-0 text-xs transition-colors',
+                            isActive ? 'text-primary-foreground/85' : 'text-muted-foreground',
+                          )}
+                        >
+                          {result.hall.community}
                         </span>
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {placeResults.length > 0 && (
+                <div className="mb-1">
+                  <p className="mac-section-header px-2.5 pb-1 pt-1.5 text-muted-foreground">
+                    Dining & parking
+                  </p>
+                  {placeResults.map((result) => {
+                    const index = flatResults.indexOf(result);
+                    const isActive = index === activeIndex;
+                    const Icon = result.type === 'dining' ? UtensilsCrossed : CarFront;
+                    return (
+                      <button
+                        key={resultKey(result)}
+                        id={`search-result-${index}`}
+                        data-result-index={index}
+                        role="option"
+                        aria-selected={isActive}
+                        onMouseEnter={() => setActiveIndex(index)}
+                        onClick={() => activate(result)}
+                        className={cn(
+                          'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left text-[13px] leading-[16px] transition-colors',
+                          isActive ? 'bg-primary text-primary-foreground' : 'text-foreground',
+                        )}
+                      >
+                        <Icon
+                          className={cn(
+                            'size-4 shrink-0 transition-colors',
+                            isActive ? 'text-primary-foreground' : 'text-muted-foreground',
+                          )}
+                          strokeWidth={1.75}
+                        />
+                        <span className="min-w-0 flex-1 truncate font-medium">{result.place.name}</span>
+                        <span className="flex shrink-0 items-center gap-1.5">
+                          <span
+                            aria-hidden
+                            className={cn(
+                              'size-1.5 rounded-full',
+                              isActive ? 'bg-primary-foreground/90' : STATUS_DOT_CLASS[result.place.status],
+                            )}
+                          />
+                          <span
+                            className={cn(
+                              'text-xs tabular-nums transition-colors',
+                              isActive ? 'text-primary-foreground/85' : 'text-muted-foreground',
+                            )}
+                          >
+                            {result.type === 'dining' ? 'Dining' : 'Parking'}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {mapResults.length > 0 && (
+                <div className="mb-1">
+                  <p className="mac-section-header px-2.5 pb-1 pt-1.5 text-muted-foreground">
+                    On the map
+                  </p>
+                  {mapResults.map((result) => {
+                    const index = flatResults.indexOf(result);
+                    const isActive = index === activeIndex;
+                    return (
+                      <button
+                        key={resultKey(result)}
+                        id={`search-result-${index}`}
+                        data-result-index={index}
+                        role="option"
+                        aria-selected={isActive}
+                        onMouseEnter={() => setActiveIndex(index)}
+                        onClick={() => activate(result)}
+                        className={cn(
+                          'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left text-[13px] leading-[16px] transition-colors',
+                          isActive ? 'bg-primary text-primary-foreground' : 'text-foreground',
+                        )}
+                      >
+                        <Building2
+                          className={cn(
+                            'size-4 shrink-0 transition-colors',
+                            isActive ? 'text-primary-foreground' : 'text-muted-foreground',
+                          )}
+                          strokeWidth={1.75}
+                        />
+                        <span className="min-w-0 flex-1 truncate font-medium">{result.place.name}</span>
+                        <span
+                          className={cn(
+                            'shrink-0 text-xs tabular-nums transition-colors',
+                            isActive ? 'text-primary-foreground/85' : 'text-muted-foreground',
+                          )}
+                        >
+                          {result.place.code ?? 'Map'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {roomResults.length > 0 && (
+                <div>
+                  <p className="mac-section-header px-2.5 pb-1 pt-1.5 text-muted-foreground">
+                    Rooms
+                  </p>
+                  {roomResults.map((result) => {
+                    const index = flatResults.indexOf(result);
+                    const isActive = index === activeIndex;
+                    return (
+                      <button
+                        key={resultKey(result)}
+                        id={`search-result-${index}`}
+                        data-result-index={index}
+                        role="option"
+                        aria-selected={isActive}
+                        onMouseEnter={() => setActiveIndex(index)}
+                        onClick={() => activate(result)}
+                        className={cn(
+                          'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left text-[13px] leading-[16px] transition-colors',
+                          isActive ? 'bg-primary text-primary-foreground' : 'text-foreground',
+                        )}
+                      >
+                        <DoorOpen
+                          className={cn(
+                            'size-4 shrink-0 transition-colors',
+                            isActive ? 'text-primary-foreground' : 'text-muted-foreground',
+                          )}
+                          strokeWidth={1.75}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5 truncate font-medium tabular-nums">
+                            <span className="truncate">{result.room.name}</span>
+                            <span
+                              aria-hidden
+                              className={cn(
+                                'size-1.5 shrink-0 rounded-full',
+                                isActive ? 'bg-primary-foreground/90' : STATUS_DOT_CLASS[result.room.status],
+                              )}
+                            />
+                            <span
+                              className={cn(
+                                'shrink-0 text-xs font-normal transition-colors',
+                                isActive ? 'text-primary-foreground/85' : 'text-muted-foreground',
+                              )}
+                            >
+                              {result.building.code}
+                            </span>
+                          </span>
+                          {result.matchedEventName && (
+                            <span
+                              className={cn(
+                                'mt-0.5 flex items-center gap-1 truncate text-xs transition-colors',
+                                isActive ? 'text-primary-foreground/85' : 'text-muted-foreground',
+                              )}
+                            >
+                              <Clock3 className="size-3 shrink-0" strokeWidth={1.85} />
+                              {result.matchedEventName}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          )}
+
+            {flatResults.length > 0 && (
+              <div className="apple-hairline hidden shrink-0 items-center justify-between gap-2 border-t px-2.5 py-1.5 text-[10.5px] leading-[13px] text-muted-foreground/85 sm:flex">
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="rounded-[4px] border border-black/[0.08] bg-black/[0.045] px-1 font-sans text-[10px] font-medium dark:border-white/[0.11] dark:bg-white/[0.07]">
+                      ↑↓
+                    </kbd>
+                    <span>move</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="rounded-[4px] border border-black/[0.08] bg-black/[0.045] px-1 font-sans text-[10px] font-medium dark:border-white/[0.11] dark:bg-white/[0.07]">
+                      ↵
+                    </kbd>
+                    <span>open</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="rounded-[4px] border border-black/[0.08] bg-black/[0.045] px-1 font-sans text-[10px] font-medium dark:border-white/[0.11] dark:bg-white/[0.07]">
+                      esc
+                    </kbd>
+                    <span>close</span>
+                  </span>
+                </div>
+                <span className="tabular-nums text-muted-foreground/75">
+                  {flatResults.length} result{flatResults.length === 1 ? '' : 's'}
+                </span>
+              </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

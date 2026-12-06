@@ -80,51 +80,71 @@ const OVERLAY_CSS = `
 .m3d-marker { position: absolute; left: -20px; top: -20px; width: 40px; height: 40px;
   display: flex; align-items: center; justify-content: center; pointer-events: auto;
   cursor: pointer; contain: layout style; border-radius: 9999px; outline: none; }
-.m3d-marker:focus-visible { outline: 2px solid #0088FF; outline-offset: 1px; }
+.m3d-marker:focus-visible { outline: 2px solid #0088FF; outline-offset: 1px; z-index: 20; }
+.m3d-marker.m3d-selected { z-index: 30; }
 .m3d-marker::after { content: attr(data-name); position: absolute; bottom: calc(100% + 6px);
-  left: 50%; transform: translate(-50%, 3px); z-index: 2; width: max-content;
+  left: 50%; transform: translate(-50%, 4px) scale(0.96); z-index: 2; width: max-content;
   max-width: min(220px, calc(100vw - 24px));
-  padding: 5px 10px; border-radius: 9999px; background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border: 0.5px solid rgba(255, 255, 255, 0.90);
-  color: #212121; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 6px 20px rgba(0, 0, 0, 0.16);
+  padding: 5px 10px; border-radius: 9999px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.94) 0%, rgba(246, 247, 250, 0.88) 100%);
+  backdrop-filter: blur(20px) saturate(185%); -webkit-backdrop-filter: blur(20px) saturate(185%);
+  border: 0.5px solid rgba(255, 255, 255, 0.94);
+  color: #212121;
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.96), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 8px 24px -4px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   font-optical-sizing: auto;
   font-size: 11px; font-weight: 600; line-height: 1.25; text-align: center;
   white-space: normal; overflow-wrap: anywhere; opacity: 0; visibility: hidden; pointer-events: none;
-  transition: opacity 140ms ease, transform 140ms ease; }
-.m3d-layer.m3d-dark .m3d-marker::after { background: rgba(34, 34, 38, 0.88);
-  border-color: rgba(255, 255, 255, 0.18); color: #ededed;
-  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.45), 0 8px 24px rgba(0, 0, 0, 0.45); }
-.m3d-marker.m3d-selected::after { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+  transition: opacity 140ms ease, transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), visibility 0s linear 140ms; }
+.m3d-layer.m3d-dark .m3d-marker::after {
+  background: linear-gradient(160deg, rgba(44, 44, 48, 0.92) 0%, rgba(28, 28, 32, 0.88) 100%);
+  border-color: rgba(255, 255, 255, 0.22); color: #f2f2f4;
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.24), 0 0 0 0.5px rgba(0, 0, 0, 0.55), 0 10px 28px -4px rgba(0, 0, 0, 0.56), 0 2px 6px rgba(0, 0, 0, 0.30); }
+.m3d-marker:focus-visible::after,
+.m3d-marker.m3d-selected::after { opacity: 1; visibility: visible; transform: translate(-50%, 0) scale(1);
+  transition: opacity 150ms ease, transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), visibility 0s; }
 .m3d-dot { width: 12px; height: 12px; border-radius: 9999px; border: 2px solid #fff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24); transition: transform 180ms ease, opacity 180ms ease; }
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
+  transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 180ms ease, box-shadow 200ms ease; }
+.m3d-layer.m3d-dark .m3d-dot { border-color: rgba(255, 255, 255, 0.92); }
 .m3d-marker[data-status="unavailable"]:not(.m3d-selected):not(:hover) .m3d-dot,
 .m3d-marker[data-status="unknown"]:not(.m3d-selected):not(:hover) .m3d-dot {
   transform: scale(0.76); opacity: 0.56; }
 .m3d-marker[data-status="available"] .m3d-dot {
   box-shadow: 0 2px 8px rgba(52, 199, 89, 0.45); }
-.m3d-marker:hover .m3d-dot { transform: scale(1.18); opacity: 1; }
+.m3d-marker:focus-visible .m3d-dot { transform: scale(1.22); opacity: 1; }
+.m3d-marker:active .m3d-dot, .m3d-marker:active .m3d-chip { transform: scale(0.95); transition-duration: 120ms; }
 .m3d-label { position: absolute; top: calc(50% + 9px); left: 50%; transform: translateX(-50%);
   white-space: nowrap; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   font-optical-sizing: auto; font-size: 10px; font-weight: 600; line-height: 1.2;
-  padding: 2.5px 7px; border-radius: 9999px; background: rgba(255, 255, 255, 0.86);
+  padding: 2.5px 7px; border-radius: 9999px; background: rgba(255, 255, 255, 0.88);
   backdrop-filter: blur(14px) saturate(180%); -webkit-backdrop-filter: blur(14px) saturate(180%);
-  color: #212121; border: 0.5px solid rgba(255, 255, 255, 0.85);
-  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.16); display: none; }
-.m3d-layer.m3d-dark .m3d-label { background: rgba(34, 34, 38, 0.88); color: #ededed;
-  border-color: rgba(255, 255, 255, 0.16); }
+  color: #212121; border: 0.5px solid rgba(255, 255, 255, 0.88);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.9), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.16); display: none; }
+.m3d-layer.m3d-dark .m3d-label { background: rgba(34, 34, 38, 0.90); color: #ededed;
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.36); }
 .m3d-marker.m3d-selected .m3d-label { display: block; }
 .m3d-chip { display: flex; align-items: center; justify-content: center;
   border-radius: 9999px; background: rgba(255, 255, 255, 0.92);
-  border: 2px solid #8e8e93; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24); }
+  border: 2px solid #8e8e93; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
+  transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 200ms ease; }
 .m3d-layer.m3d-dark .m3d-chip { background: #2c2c2e; }
+.m3d-marker:focus-visible .m3d-chip { transform: scale(1.14); }
 .m3d-chip img { width: 14px; height: 14px; display: block; }
 .m3d-chip.m3d-dining { width: 24px; height: 24px; }
 .m3d-chip.m3d-parking { width: 20px; height: 20px; background: #2c2c2e; color: #fff;
   font-size: 11px; font-weight: 700; line-height: 1; }
+.m3d-layer.m3d-dark .m3d-chip.m3d-parking { background: rgba(38, 38, 42, 0.94); }
 .m3d-marker.m3d-selected .m3d-dot, .m3d-marker.m3d-selected .m3d-chip {
   box-shadow: 0 0 0 2px #0088FF, 0 2px 8px rgba(0, 136, 255, 0.34); }
+@media (hover: hover) and (pointer: fine) {
+  .m3d-marker:hover { z-index: 20; }
+  .m3d-marker:hover::after { opacity: 1; visibility: visible; transform: translate(-50%, -1px) scale(1);
+    transition: opacity 150ms ease, transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), visibility 0s; }
+  .m3d-marker:hover .m3d-dot { transform: scale(1.22); opacity: 1; }
+  .m3d-marker:hover .m3d-chip { transform: scale(1.14); }
+}
 .m3d-user { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
 .m3d-user-dot { width: 14px; height: 14px; border-radius: 9999px; background: #0088FF;
   border: 2.5px solid #fff; box-shadow: 0 2px 6px rgba(0, 136, 255, 0.45);
@@ -145,6 +165,10 @@ const OVERLAY_CSS = `
 @keyframes m3d-sheen {
   0% { transform: translateX(0); }
   100% { transform: translateX(320%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .m3d-marker::after, .m3d-dot, .m3d-chip { transition: none !important; }
+  .m3d-user-pulse, .m3d-shimmer::after { animation: none !important; }
 }
 `;
 
@@ -686,6 +710,8 @@ export default function CampusMap3D() {
   const [showCompass, setShowCompass] = useState(false);
   const mapMovingRef = useRef(false);
   const showCompassRef = useRef(false);
+  const compassIconRef = useRef<HTMLSpanElement | null>(null);
+  const compassDegRef = useRef(0);
   const homeXZRef = useRef<{ x: number; z: number } | null>(null);
   const darkMode = useCampusStore((s) => s.darkMode);
   const loadingStatus = useCampusStore((s) => s.loading.status);
@@ -948,6 +974,14 @@ export default function CampusMap3D() {
       if (awayFromHome !== showCompassRef.current) {
         showCompassRef.current = awayFromHome;
         setShowCompass(awayFromHome);
+      }
+      const bearingDeg = -((pose.theta * 180) / Math.PI);
+      const roundedDeg = Math.round(bearingDeg * 10) / 10;
+      if (roundedDeg !== compassDegRef.current) {
+        compassDegRef.current = roundedDeg;
+        if (compassIconRef.current) {
+          compassIconRef.current.style.transform = `rotate(${roundedDeg}deg)`;
+        }
       }
       const mapWidth = viewportSize.width;
       const mapHeight = viewportSize.height;
@@ -1290,6 +1324,12 @@ export default function CampusMap3D() {
     goHomeRef.current = goHome;
   });
 
+  useEffect(() => {
+    if (showCompass && compassIconRef.current) {
+      compassIconRef.current.style.transform = `rotate(${compassDegRef.current}deg)`;
+    }
+  }, [showCompass]);
+
   const zoomMap = (factor: number) => {
     const h = handleRef.current;
     if (!h) return;
@@ -1353,7 +1393,7 @@ export default function CampusMap3D() {
               whileTap={{ scale: 0.90 }}
               transition={APPLE_SPRING_QUICK}
               onClick={toggleTilt}
-              className="font-rounded flex h-[30px] w-[30px] items-center justify-center rounded-full text-[11px] font-semibold tracking-[-0.01em] tabular-nums text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-2 focus-visible:outline-primary"
+              className="font-rounded flex h-[30px] w-[30px] items-center justify-center rounded-full text-[11px] font-semibold tracking-[-0.01em] tabular-nums text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
               title={is3D ? 'Switch to 2D view' : 'Switch to 3D view'}
               aria-label={is3D ? 'Switch to 2D view' : 'Switch to 3D view'}
             >
@@ -1375,11 +1415,13 @@ export default function CampusMap3D() {
                     whileTap={{ scale: 0.90 }}
                     transition={APPLE_SPRING_QUICK}
                     onClick={recenter}
-                    className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-2 focus-visible:outline-primary"
+                    className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/75"
                     title="Recenter map"
                     aria-label="Recenter map"
                   >
-                    <Compass className="h-[14px] w-[14px]" strokeWidth={1.65} aria-hidden />
+                    <span ref={compassIconRef} className="inline-flex items-center justify-center">
+                      <Compass className="h-[14px] w-[14px]" strokeWidth={1.65} aria-hidden />
+                    </span>
                   </motion.button>
                 </motion.div>
               )}
@@ -1390,7 +1432,7 @@ export default function CampusMap3D() {
               whileTap={{ scale: 0.90 }}
               transition={APPLE_SPRING_QUICK}
               onClick={toggleGeolocate}
-              className={`flex h-[30px] w-[30px] items-center justify-center rounded-full transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-2 focus-visible:outline-primary ${
+              className={`flex h-[30px] w-[30px] items-center justify-center rounded-full transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ${
                 geoActive ? 'text-primary' : 'text-foreground'
               }`}
               title={geoActive ? 'Stop showing my location' : 'Show my location'}
@@ -1415,7 +1457,7 @@ export default function CampusMap3D() {
               whileTap={{ scale: 0.90 }}
               transition={APPLE_SPRING_QUICK}
               onClick={() => zoomMap(0.7)}
-              className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-2 focus-visible:outline-primary"
+              className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
               title="Zoom in"
               aria-label="Zoom in"
             >
@@ -1427,7 +1469,7 @@ export default function CampusMap3D() {
               whileTap={{ scale: 0.90 }}
               transition={APPLE_SPRING_QUICK}
               onClick={() => zoomMap(1 / 0.7)}
-              className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-2 focus-visible:outline-primary"
+              className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
               title="Zoom out"
               aria-label="Zoom out"
             >

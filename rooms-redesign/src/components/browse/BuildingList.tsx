@@ -4,8 +4,10 @@
 // initial data load is in flight.
 
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Building2, CarFront, ChevronDown, ChevronRight, House, RefreshCw, Star, UtensilsCrossed } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
+import { APPLE_SPRING_GENTLE } from '@/lib/motion';
 import { useCampusStore } from '@/lib/store';
 import { RESIDENCE_HALLS } from '@/lib/residenceHalls';
 import { cn } from '@/lib/utils';
@@ -273,6 +275,14 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
     : [];
   const autoExpandClosed = openOtherBuildings.length + favoriteBuildings.length < 4;
   const closedExpanded = closedExpandedOverride ?? autoExpandClosed;
+  const totalBuildingsCount = favoriteBuildings.length + otherBuildings.length;
+  const openBuildingsCount =
+    favoriteBuildings.filter((b) => b.status === 'available').length +
+    otherBuildings.filter((b) => b.status === 'available').length;
+  const availabilitySummary =
+    viewMode === 'all'
+      ? `${totalBuildingsCount} ${totalBuildingsCount === 1 ? 'building' : 'buildings'}`
+      : `${openBuildingsCount} open · ${totalBuildingsCount} total`;
 
   const showFreshnessFooter = viewMode === 'now' && dayFetchStatus === 'ready' && typeof dayFetchUpdatedAt === 'number';
   const checkedTime = showFreshnessFooter
@@ -293,45 +303,47 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
       className={cn('rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-4 pt-2 sm:px-2.5', isLandscapeSidePanel && '!px-2 !pt-1')}
     >
       {libcalStatus === 'error' && (
-        <div role="status" className="mb-3 flex items-center gap-3 rounded-xl border border-status-opening-soon/30 bg-status-opening-soon/10 px-3 py-2.5 text-xs text-foreground">
+        <div role="status" className="mb-3 flex items-center gap-3 rounded-[12px] border border-status-opening-soon/30 bg-status-opening-soon/10 px-3 py-2.5 text-xs text-foreground">
           <p className="min-w-0 flex-1">Library study-room counts are temporarily unavailable.</p>
           <button type="button" onClick={retryLibCal} className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full px-2.5 font-semibold text-primary hover:bg-primary/10">
-            <RefreshCw className="size-3.5" /> Retry
+            <RefreshCw className="size-3.5" strokeWidth={1.8} /> Retry
           </button>
         </div>
       )}
       {closedSnapshot ? (
-        <div className="px-4 py-10 text-center">
-          <div className="text-3xl" aria-hidden>
-            🐢
+        <div className="px-1.5 py-5">
+          <div className="apple-glass-card rounded-[16px] p-5 text-center">
+            <div className="apple-recessed mx-auto flex size-11 items-center justify-center rounded-[12px] text-2xl" aria-hidden>
+              🐢
+            </div>
+            <p className="mac-title3 mt-3 text-foreground">{closedSnapshot.message}</p>
+            <p className="mac-callout mt-1 text-muted-foreground">
+              Regular classroom hours have ended{' '}
+              {closedSnapshot.isHoliday
+                ? 'for the holiday'
+                : closedSnapshot.isWeekend
+                  ? 'for the weekend'
+                  : 'for the night'}
+            </p>
+            <div className="apple-recessed mt-4 flex flex-col items-center rounded-[12px] px-4 py-3">
+              <span className="text-[22px] font-semibold leading-[26px] tracking-[-0.02em] tabular-nums text-foreground">
+                {closedSnapshot.countdown}
+              </span>
+              <span className="mac-subhead mt-1 text-muted-foreground">
+                until regular classroom hours {closedSnapshot.opensLabel}
+              </span>
+            </div>
+            <p className="mac-subhead mt-3.5 text-muted-foreground/85">
+              Switch to Schedule or All Rooms to keep browsing
+            </p>
           </div>
-          <p className="mt-2 text-sm font-medium text-foreground">{closedSnapshot.message}</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Regular classroom hours have ended{' '}
-            {closedSnapshot.isHoliday
-              ? 'for the holiday'
-              : closedSnapshot.isWeekend
-                ? 'for the weekend'
-                : 'for the night'}
-          </p>
-          <div className="mt-3 inline-flex flex-col items-center border-y border-border/60 px-4 py-2.5">
-            <span className="text-lg font-semibold tabular-nums text-foreground">
-              {closedSnapshot.countdown}
-            </span>
-            <span className="mt-0.5 text-[11px] text-muted-foreground">
-              until regular classroom hours {closedSnapshot.opensLabel}
-            </span>
-          </div>
-          <p className="mt-3 text-xs italic text-muted-foreground">
-            Switch to Schedule or All Rooms to keep browsing
-          </p>
         </div>
       ) : isEmpty ? (
         <div className="px-4 py-10 text-center">
-          <p className="text-sm font-medium text-foreground">
+          <p className="mac-headline text-foreground">
             {hasMatchingPlace ? 'Place found' : searching ? 'No places or rooms match' : 'No buildings to show'}
           </p>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mac-callout mt-1 text-muted-foreground">
             {hasMatchingPlace
               ? 'Open the search field above to choose the matching place.'
               : searching
@@ -343,7 +355,7 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
         <>
           {visiblePlaces.length > 0 && (
             <section className="mb-3">
-              <h2 className="px-2.5 pb-1.5 pt-1 text-[11px] font-semibold text-muted-foreground">
+              <h2 className="mac-section-header px-2.5 pb-1.5 pt-1 text-muted-foreground">
                 Dining & parking
               </h2>
               <div className="space-y-0.5">
@@ -358,18 +370,18 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
                         select({ kind: place.kind, id: place.id });
                       }}
                       aria-label={`Open ${place.name}. ${place.kind === 'dining' ? 'Dining' : 'Parking'}. ${place.statusText}`}
-                      className="group flex w-full min-h-13 items-center gap-2.5 rounded-[12px] px-2.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.045] dark:hover:bg-white/[0.065] focus-visible:outline-2 focus-visible:outline-primary"
+                      className="group flex w-full min-h-13 items-center gap-2.5 rounded-[10px] px-2.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.045] dark:hover:bg-white/[0.065] focus-visible:outline-2 focus-visible:outline-primary"
                     >
                       <span className="apple-recessed flex size-9 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground">
-                        <Icon className="size-4" />
+                        <Icon className="size-4" strokeWidth={1.75} />
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[13.5px] font-semibold text-foreground">{place.name}</span>
-                        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                        <span className="mt-0.5 block truncate text-[11px] tabular-nums text-muted-foreground">
                           {place.kind === 'dining' ? 'Dining' : 'Parking'} · {place.statusText}
                         </span>
                       </span>
-                      <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/45 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                      <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/45 transition-transform group-hover:translate-x-0.5" strokeWidth={2.0} aria-hidden />
                     </button>
                   );
                 })}
@@ -378,7 +390,7 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
           )}
           {visibleResidences.length > 0 && (
             <section className="mb-3">
-              <h2 className="px-2.5 pb-1.5 pt-1 text-[11px] font-semibold text-muted-foreground">
+              <h2 className="mac-section-header px-2.5 pb-1.5 pt-1 text-muted-foreground">
                 Residence halls
               </h2>
               <div className="space-y-0.5">
@@ -391,16 +403,16 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
                       select({ kind: 'residence', id: hall.id });
                     }}
                     aria-label={`Open ${hall.name}. ${hall.community} Community residence hall`}
-                    className="group flex w-full min-h-13 items-center gap-2.5 rounded-[12px] px-2.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.045] dark:hover:bg-white/[0.065] focus-visible:outline-2 focus-visible:outline-primary"
+                    className="group flex w-full min-h-13 items-center gap-2.5 rounded-[10px] px-2.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.045] dark:hover:bg-white/[0.065] focus-visible:outline-2 focus-visible:outline-primary"
                   >
                     <span className="apple-recessed flex size-9 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground">
-                      <House className="size-4" aria-hidden />
+                      <House className="size-4" strokeWidth={1.75} aria-hidden />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13.5px] font-semibold text-foreground">{hall.name}</span>
                       <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{hall.community} Community · Residence hall</span>
                     </span>
-                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/45 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/45 transition-transform group-hover:translate-x-0.5" strokeWidth={2.0} aria-hidden />
                   </button>
                 ))}
               </div>
@@ -408,7 +420,7 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
           )}
           {visibleMapBuildings.length > 0 && (
             <section className="mb-3">
-              <h2 className="px-2.5 pb-1.5 pt-1 text-[11px] font-semibold text-muted-foreground">
+              <h2 className="mac-section-header px-2.5 pb-1.5 pt-1 text-muted-foreground">
                 On the map
               </h2>
               <div className="space-y-0.5">
@@ -421,10 +433,10 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
                       select({ kind: 'map-building', id: place.id });
                     }}
                     aria-label={`Open ${place.name} on the 3D map`}
-                    className="group flex w-full min-h-13 items-center gap-2.5 rounded-[12px] px-2.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.045] dark:hover:bg-white/[0.065] focus-visible:outline-2 focus-visible:outline-primary"
+                    className="group flex w-full min-h-13 items-center gap-2.5 rounded-[10px] px-2.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.045] dark:hover:bg-white/[0.065] focus-visible:outline-2 focus-visible:outline-primary"
                   >
                     <span className="apple-recessed flex size-9 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground">
-                      <Building2 className="size-4" aria-hidden />
+                      <Building2 className="size-4" strokeWidth={1.75} aria-hidden />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13.5px] font-semibold text-foreground">{place.name}</span>
@@ -433,24 +445,30 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
                         {place.code ? ` · ${place.code}` : ''}
                       </span>
                     </span>
-                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/45 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/45 transition-transform group-hover:translate-x-0.5" strokeWidth={2.0} aria-hidden />
                   </button>
                 ))}
               </div>
             </section>
           )}
-          {favoriteBuildings.length + otherBuildings.length > 0 && (
+          {totalBuildingsCount > 0 && (
             <div className="flex items-center justify-between px-2 pb-1.5 pt-1.5">
               <h2 className="mac-section-header text-muted-foreground">Buildings</h2>
-              <span className="mac-subhead font-medium tabular-nums text-muted-foreground/75">
-                {favoriteBuildings.length + otherBuildings.length} shown
+              <span className="mac-subhead font-medium tabular-nums text-muted-foreground/80">
+                {availabilitySummary}
               </span>
             </div>
           )}
           {favoriteBuildings.length > 0 && (
-            <section className="mb-3">
-              <p className="mac-section-header px-2 pb-1 pt-1 text-muted-foreground">
-                Favorites
+            <section
+              className={cn(
+                'mb-2.5',
+                (openOtherBuildings.length > 0 || closedOtherBuildings.length > 0) && 'apple-hairline border-b pb-2.5',
+              )}
+            >
+              <p className="mac-section-header flex items-center gap-1.5 px-2 pb-1 pt-0.5 text-muted-foreground">
+                <Star className="size-3 fill-current text-status-opening-soon" strokeWidth={1.75} aria-hidden />
+                <span>Favorites</span>
               </p>
               <div className="space-y-0.5">
                 {favoriteBuildings.map((building) => (
@@ -486,29 +504,40 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
                 aria-expanded={closedExpanded}
                 className="mac-section-header flex w-full items-center justify-between rounded-[10px] px-2 py-1.5 text-muted-foreground/85 transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
               >
-                <span>Unavailable · {closedOtherBuildings.length}</span>
+                <span className="tabular-nums">Unavailable · {closedOtherBuildings.length}</span>
                 <ChevronDown className={cn('size-3.5 transition-transform duration-200', closedExpanded && 'rotate-180')} strokeWidth={1.8} aria-hidden />
               </button>
-              {closedExpanded && (
-                <div className="mt-0.5 space-y-0.5">
-                  {closedOtherBuildings.map((building) => (
-                    <BuildingRow
-                      key={building.code}
-                      building={building}
-                      compact
-                      isFavorite={favoriteSet.has(buildingFavKey(building.code))}
-                      roomCountLabel={countLabel(building)}
-                      onOpen={openBuilding}
-                      onToggleFavorite={onToggleFavorite}
-                    />
-                  ))}
-                </div>
-              )}
+              <AnimatePresence initial={false}>
+                {closedExpanded && (
+                  <motion.div
+                    key="unavailable-buildings"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={APPLE_SPRING_GENTLE}
+                    className="-mx-0.5 overflow-hidden px-0.5 pb-0.5"
+                  >
+                    <div className="mt-0.5 space-y-0.5">
+                      {closedOtherBuildings.map((building) => (
+                        <BuildingRow
+                          key={building.code}
+                          building={building}
+                          compact
+                          isFavorite={favoriteSet.has(buildingFavKey(building.code))}
+                          roomCountLabel={countLabel(building)}
+                          onOpen={openBuilding}
+                          onToggleFavorite={onToggleFavorite}
+                        />
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </section>
           )}
           {showFreshnessFooter && (
             <div className="mt-3 flex items-center justify-center gap-1.5 px-2.5 pt-1 text-[11px] text-muted-foreground/75">
-              <span>Checked <time dateTime={new Date(dayFetchUpdatedAt!).toISOString()}>{checkedTime}</time></span>
+              <span>Checked <time className="tabular-nums" dateTime={new Date(dayFetchUpdatedAt!).toISOString()}>{checkedTime}</time></span>
               <span aria-hidden>·</span>
               <button
                 type="button"
@@ -516,7 +545,7 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
                 aria-label="Refresh classroom availability"
                 className="inline-flex items-center gap-1 font-medium text-primary/85 transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
-                <RefreshCw className="size-2.5" aria-hidden />
+                <RefreshCw className="size-2.5" strokeWidth={1.8} aria-hidden />
                 Refresh
               </button>
             </div>

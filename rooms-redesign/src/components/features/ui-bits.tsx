@@ -42,7 +42,7 @@ export function StatusBadge({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium',
+        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium leading-[15px] tabular-nums',
         STATUS_TONE[status],
         className
       )}
@@ -80,9 +80,9 @@ export function PanelFrame({
             type="button"
             onClick={onBack}
             aria-label={backLabel}
-            className="apple-recessed inline-flex size-7 shrink-0 items-center justify-center rounded-full text-foreground transition-colors hover:bg-foreground/[0.08]"
+            className="apple-recessed inline-flex size-7 shrink-0 items-center justify-center rounded-full text-foreground/85 transition-[background-color,color,transform] hover:bg-foreground/[0.08] hover:text-foreground active:scale-95"
           >
-            <ChevronLeft className="h-4 w-4" strokeWidth={2.0} />
+            <ChevronLeft className="size-4" strokeWidth={1.85} />
           </button>
         ) : null}
         <div className="min-w-0 flex-1">
@@ -93,7 +93,7 @@ export function PanelFrame({
         </div>
         {headerActions}
       </div>
-      <div className="rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">{children}</div>
+      <div className="rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3.5 sm:px-4">{children}</div>
     </div>
   );
 }
@@ -108,7 +108,7 @@ export function SectionHeader({
   return (
     <div
       className={cn(
-        'mb-2 mt-5 text-[11px] font-semibold text-muted-foreground first:mt-0',
+        'mac-section-header mb-2 mt-5 text-muted-foreground first:mt-0',
         className
       )}
     >
@@ -120,14 +120,18 @@ export function SectionHeader({
 export function DetailBlock({
   label,
   children,
+  className,
 }: {
   label: string;
   children: React.ReactNode;
+  className?: string;
 }) {
   return (
-    <div className="mt-4 first:mt-0">
-      <SectionHeader className="mt-0">{label}</SectionHeader>
-      <div className="text-sm leading-relaxed text-foreground/90">{children}</div>
+    <div className={cn('mt-4 first:mt-0', className)}>
+      <SectionHeader className="mb-1.5 mt-0 px-0.5">{label}</SectionHeader>
+      <div className="apple-glass-card mac-body rounded-[12px] px-3.5 py-2.5 leading-relaxed text-foreground/90">
+        {children}
+      </div>
     </div>
   );
 }
@@ -137,12 +141,12 @@ export function DetailBlock({
 // ---------------------------------------------------------------------------
 
 export function Spinner({ className }: { className?: string }) {
-  return <Loader2 className={cn('h-4 w-4 animate-spin text-muted-foreground', className)} />;
+  return <Loader2 className={cn('size-4 animate-spin text-muted-foreground', className)} strokeWidth={1.75} />;
 }
 
 export function LoadingNote({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2 rounded-xl border border-border bg-secondary/60 px-3 py-2.5 text-sm text-muted-foreground">
+    <div className="apple-glass-card mac-callout flex items-center gap-2.5 rounded-[12px] px-3.5 py-2.5 text-muted-foreground">
       <Spinner />
       <span>{children}</span>
     </div>
@@ -159,13 +163,13 @@ export function ErrorNote({
   retryLabel?: string;
 }) {
   return (
-    <div className="rounded-xl border border-status-unavailable/30 bg-status-unavailable/10 px-3 py-2.5 text-sm text-status-unavailable">
+    <div className="mac-callout rounded-[12px] border border-status-unavailable/30 bg-status-unavailable/[0.10] px-3.5 py-2.5 text-status-unavailable">
       <p>{message}</p>
       {onRetry ? (
         <button
           type="button"
           onClick={onRetry}
-          className="mt-1.5 text-xs font-semibold underline underline-offset-2 hover:opacity-80"
+          className="mac-subhead mt-1.5 font-semibold underline underline-offset-2 hover:opacity-80"
         >
           {retryLabel}
         </button>
@@ -184,10 +188,14 @@ export function EmptyState({
   body?: string;
 }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-border px-6 py-10 text-center">
-      {icon ? <div className="text-muted-foreground">{icon}</div> : null}
-      <div className="text-sm font-semibold text-foreground">{title}</div>
-      {body ? <p className="max-w-[260px] text-xs leading-relaxed text-muted-foreground">{body}</p> : null}
+    <div className="apple-glass-card flex flex-col items-center gap-2 rounded-[12px] px-6 py-9 text-center">
+      {icon ? (
+        <div className="apple-recessed flex size-9 items-center justify-center rounded-[10px] text-muted-foreground">
+          {icon}
+        </div>
+      ) : null}
+      <div className="mac-headline text-foreground">{title}</div>
+      {body ? <p className="mac-subhead max-w-[260px] leading-relaxed text-muted-foreground">{body}</p> : null}
     </div>
   );
 }
@@ -204,7 +212,7 @@ export function PrimaryButton({
     <button
       type="button"
       className={cn(
-        'inline-flex items-center justify-center gap-2 rounded-full bg-umd-red px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-50',
+        'inline-flex h-9 items-center justify-center gap-2 rounded-[10px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] px-3.5 text-[13px] font-semibold leading-none text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.35),0_1.5px_4px_rgba(0,136,255,0.28)] transition-[opacity,transform] hover:opacity-95 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50',
         className
       )}
       {...props}
@@ -220,7 +228,7 @@ export function GhostButton({
     <button
       type="button"
       className={cn(
-        'apple-recessed inline-flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-foreground/[0.08] disabled:pointer-events-none disabled:opacity-50',
+        'apple-recessed inline-flex h-9 items-center justify-center gap-2 rounded-[10px] px-3.5 text-[13px] font-medium leading-none text-foreground transition-[background-color,transform] hover:bg-foreground/[0.08] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 dark:hover:bg-white/[0.11]',
         className
       )}
       {...props}
@@ -245,11 +253,11 @@ export function DaySwitcher({
 }) {
   const isToday = dateKey === todayKey();
   const btnClass =
-    'apple-recessed inline-flex size-9 shrink-0 items-center justify-center rounded-full text-foreground transition-colors hover:bg-foreground/[0.08] disabled:pointer-events-none disabled:opacity-40';
+    'apple-recessed inline-flex size-8 shrink-0 items-center justify-center rounded-[10px] text-foreground/80 transition-[background-color,color,transform] hover:bg-foreground/[0.08] hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-40';
 
   return (
     <div>
-      <SectionHeader className="mt-0">{label}</SectionHeader>
+      <SectionHeader className="mb-1.5 mt-0 px-0.5">{label}</SectionHeader>
       <div className="flex items-center gap-1.5">
         <button
           type="button"
@@ -258,9 +266,9 @@ export function DaySwitcher({
           disabled={disabled || !dateKey}
           onClick={() => onChange(shiftDateKey(dateKey, -1))}
         >
-          <ChevronLeft className="h-4 w-4" />
+          <ChevronLeft className="size-4" strokeWidth={1.85} />
         </button>
-        <label className="apple-recessed relative flex h-9 min-w-0 flex-1 cursor-pointer items-center justify-center rounded-full px-3 text-center text-sm font-medium text-foreground transition-colors hover:bg-foreground/[0.08]">
+        <label className="apple-recessed mac-callout relative flex h-8 min-w-0 flex-1 cursor-pointer items-center justify-center rounded-[10px] px-3 text-center font-medium tabular-nums text-foreground transition-colors hover:bg-foreground/[0.08] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50">
           <input
             type="date"
             className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
@@ -280,12 +288,12 @@ export function DaySwitcher({
           disabled={disabled || !dateKey}
           onClick={() => onChange(shiftDateKey(dateKey, 1))}
         >
-          <ChevronRight className="h-4 w-4" />
+          <ChevronRight className="size-4" strokeWidth={1.85} />
         </button>
         {!isToday ? (
           <button
             type="button"
-            className="h-9 rounded-full px-2.5 text-xs font-semibold text-umd-red transition-colors hover:bg-umd-red/10 disabled:pointer-events-none disabled:opacity-40"
+            className="mac-callout h-8 rounded-[10px] px-2.5 font-semibold text-primary transition-colors hover:bg-primary/10 disabled:pointer-events-none disabled:opacity-40"
             disabled={disabled}
             onClick={() => onChange(todayKey())}
           >
@@ -307,9 +315,9 @@ export function CloseButton({ onClose, label = 'Close' }: { onClose: () => void;
       type="button"
       onClick={onClose}
       aria-label={label}
-      className="apple-recessed inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground"
+      className="apple-recessed inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] hover:bg-foreground/[0.09] hover:text-foreground active:scale-95"
     >
-      <X className="h-4 w-4" />
+      <X className="size-3.5" strokeWidth={1.85} />
     </button>
   );
 }

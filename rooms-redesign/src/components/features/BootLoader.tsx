@@ -7,7 +7,7 @@
 // shimmer so the app never looks frozen.
 
 import { useEffect, useRef, useState } from 'react';
-import { CloudOff, RefreshCw } from 'lucide-react';
+import { CloudOff, MapPin, RefreshCw } from 'lucide-react';
 import { useCampusStore } from '@/lib/store';
 import { PrimaryButton } from './ui-bits';
 
@@ -56,19 +56,25 @@ export function BootLoader() {
           0% { transform: translateX(-100%); }
           100% { transform: translateX(250%); }
         }
+        @media (prefers-reduced-motion: reduce) {
+          .rooms-shimmer-bar { animation: none !important; }
+        }
       `}</style>
 
-      {/* Wordmark */}
-      <div className="flex items-baseline gap-1.5 select-none">
-        <span className="rooms-editorial-title text-4xl font-semibold text-foreground">Rooms</span>
-        <span className="h-2.5 w-2.5 rounded-full bg-umd-red" aria-hidden />
+      {/* Authentic Campus Rooms macOS app icon + title */}
+      <div
+        aria-hidden
+        className="flex size-14 select-none items-center justify-center rounded-[15px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.45),0_10px_28px_-4px_rgba(0,136,255,0.44),0_2px_6px_rgba(0,136,255,0.22)]"
+      >
+        <MapPin className="size-7" strokeWidth={1.75} />
       </div>
-      <p className="mt-2 text-sm text-muted-foreground">{tagline}</p>
+      <h1 className="mac-title1 mt-4 select-none text-foreground">Campus Rooms</h1>
+      <p className="mac-body mt-1.5 text-center text-muted-foreground">{tagline}</p>
 
       {loading.status === 'loading' ? (
         <>
           <div
-            className="apple-recessed relative mt-8 h-1.5 w-56 overflow-hidden rounded-full"
+            className="apple-recessed relative mt-7 h-[3.5px] w-56 overflow-hidden rounded-full"
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={100}
@@ -76,37 +82,37 @@ export function BootLoader() {
             aria-label="Loading campus data"
           >
             <div
-              className="h-full rounded-full bg-umd-red transition-[width] duration-300 ease-out"
+              className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out"
               style={{ width: `${Math.max(4, percent)}%` }}
             />
             {stalled ? (
               <div
-                className="absolute inset-y-0 w-2/5 rounded-full bg-umd-red/40"
+                className="rooms-shimmer-bar absolute inset-y-0 w-2/5 rounded-full bg-primary/40"
                 style={{ animation: 'rooms-shimmer 1.4s ease-in-out infinite' }}
               />
             ) : null}
           </div>
-          <p className="mt-3 text-xs tabular-nums text-muted-foreground">
+          <p className="mac-subhead mt-2.5 tabular-nums text-muted-foreground">
             {stalled && percent === 0 ? 'Warming up campus data…' : `Loading campus data… ${percent}%`}
           </p>
         </>
       ) : (
-        <div className="apple-glass-panel mt-8 flex w-full max-w-xs flex-col items-center gap-3 rounded-[22px] p-5 text-center">
-          <CloudOff className="h-6 w-6 text-status-unavailable" />
+        <div className="apple-glass-panel mt-7 flex w-full max-w-xs flex-col items-center gap-3 rounded-[22px] p-5 text-center">
+          <CloudOff className="size-6 text-status-unavailable" strokeWidth={1.75} />
           <div>
-            <p className="text-sm font-semibold text-foreground">Couldn&rsquo;t load campus data</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            <p className="mac-headline text-foreground">Couldn&rsquo;t load campus data</p>
+            <p className="mac-subhead mt-1 leading-relaxed text-muted-foreground">
               {loading.error || 'Something went wrong while loading room availability.'}
             </p>
           </div>
           <PrimaryButton onClick={() => void init()} className="w-full">
-            <RefreshCw className="h-4 w-4" />
+            <RefreshCw className="size-3.5" strokeWidth={1.85} />
             Retry
           </PrimaryButton>
         </div>
       )}
 
-      <p className="absolute bottom-6 text-[11px] text-muted-foreground/70">
+      <p className="mac-subhead absolute bottom-6 text-muted-foreground/75">
         University of Maryland · not an official UMD service
       </p>
     </div>

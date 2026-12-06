@@ -10,12 +10,13 @@
 //   - walking directions + back, campus-wide fine print as a footnote
 
 import { format } from 'date-fns';
-import { Info } from 'lucide-react';
+import { ExternalLink, Info, Navigation } from 'lucide-react';
 import { useCampusStore } from '@/lib/store';
 import { playSelectionHaptic } from '@/lib/haptics.js';
 import type { Status } from '@/types/campus';
 import {
   GhostButton,
+  LoadingNote,
   PanelFrame,
   PrimaryButton,
   StatusBadge,
@@ -53,14 +54,14 @@ export function ParkingPanel() {
   return (
     <PanelFrame eyebrow="Parking" title={lot?.name ?? 'Parking'} onBack={clearSelection}>
       {!lot ? (
-        <p className="text-sm text-muted-foreground">Loading parking details…</p>
+        <LoadingNote>Loading parking details…</LoadingNote>
       ) : (
         <>
           {/* Time-aware status */}
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={meta.status} label={meta.label} />
             {viewMode === 'schedule' ? (
-              <span className="text-xs text-muted-foreground">
+              <span className="mac-subhead tabular-nums text-muted-foreground">
                 as of {format(scheduleDate, 'EEE, MMM d h:mm a')}
               </span>
             ) : null}
@@ -74,6 +75,7 @@ export function ParkingPanel() {
                 openWalkingDirections(lot.lat, lot.lng);
               }}
             >
+              <Navigation className="size-3.5" strokeWidth={1.85} aria-hidden />
               Walking directions
             </PrimaryButton>
             <GhostButton
@@ -87,28 +89,29 @@ export function ParkingPanel() {
               }}
             >
               UMD Parking Rules
+              <ExternalLink className="size-3.5" strokeWidth={1.75} aria-hidden />
             </GhostButton>
           </div>
 
-          {/* Info card — same visual language as the room detail grid */}
+          {/* Info card — grouped hairline macOS Inspector */}
           {description || lot.statusText ? (
-            <div className="mt-4 space-y-3 rounded-lg border border-border/50 bg-muted/30 p-3">
+            <div className="apple-glass-card mt-4 divide-y divide-black/[0.06] rounded-[12px] dark:divide-white/[0.08]">
               {description ? (
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <div className="px-3.5 py-2.5">
+                  <div className="mac-section-header text-muted-foreground">
                     Location
                   </div>
-                  <div className="mt-0.5 text-sm leading-relaxed text-foreground/90">
+                  <div className="mac-body mt-1 leading-relaxed text-foreground/90">
                     {description}
                   </div>
                 </div>
               ) : null}
               {lot.statusText ? (
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <div className="px-3.5 py-2.5">
+                  <div className="mac-section-header text-muted-foreground">
                     Rules
                   </div>
-                  <div className="mt-0.5 text-sm leading-relaxed text-foreground/90">
+                  <div className="mac-body mt-1 leading-relaxed tabular-nums text-foreground/90">
                     {lot.statusText}
                   </div>
                 </div>
@@ -117,8 +120,8 @@ export function ParkingPanel() {
           ) : null}
 
           {/* Campus-wide fine print */}
-          <div className="mt-3 flex gap-2 rounded-lg bg-muted/20 p-3 text-xs leading-relaxed text-muted-foreground">
-            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+          <div className="apple-recessed mac-subhead mt-3 flex gap-2.5 rounded-[12px] px-3.5 py-2.5 leading-relaxed tabular-nums text-muted-foreground">
+            <Info className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/80" strokeWidth={1.75} aria-hidden />
             <p>
               Unrestricted lots are generally free weekdays 4 PM–7 AM and all day on weekends
               (Friday 4 PM–Monday 7 AM). Visitor garages are paid 24/7. Always confirm with
