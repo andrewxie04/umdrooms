@@ -15,10 +15,10 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { motion } from 'framer-motion';
 import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer';
-import { ChevronDown, ChevronUp, MapPin, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { ChevronDown, ChevronUp, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import { APPLE_SPRING_GENTLE, APPLE_SPRING_QUICK } from '@/lib/motion';
 import { useCampusStore } from '@/lib/store';
-import { resolveBuildingSelection } from '@/components/browse/utils';
+import { STATUS_DOT_CLASS, buildingDataIssueLabel, resolveBuildingSelection } from '@/components/browse/utils';
 import { getMapBuilding } from '@/lib/mapPlaces';
 import { RESIDENCE_HALLS } from '@/lib/residenceHalls';
 import { useMediaQuery } from './useMediaQuery';
@@ -75,6 +75,32 @@ export default function AppShell({ children }: { children: ReactNode }) {
       ? resolveBuildingSelection(s.buildings, s.selected)?.building.name
       : undefined
   );
+  const openBuildingCount = useCampusStore(
+    (s) => s.buildings.filter((b) => b.status === 'available').length,
+  );
+  const selectedBuildingStatus = useCampusStore((s) => {
+    const sel = s.selected;
+    if (!sel) return undefined;
+    if (sel.kind === 'building' || sel.kind === 'room') {
+      const resolved = resolveBuildingSelection(s.buildings, sel);
+      return resolved?.room?.status ?? resolved?.building.status;
+    }
+    if (sel.kind === 'dining') return s.dining.find((p) => p.id === sel.id)?.status;
+    if (sel.kind === 'parking') return s.parking.find((p) => p.id === sel.id)?.status;
+    return undefined;
+  });
+  const selectedSummary = useCampusStore((s) => {
+    const sel = s.selected;
+    if (!sel) return undefined;
+    if (sel.kind === 'building') {
+      const b = resolveBuildingSelection(s.buildings, sel)?.building;
+      if (!b) return undefined;
+      return buildingDataIssueLabel(b) ?? `${b.availableRooms} of ${b.totalRooms} rooms free`;
+    }
+    if (sel.kind === 'dining') return s.dining.find((p) => p.id === sel.id)?.statusText;
+    if (sel.kind === 'parking') return s.parking.find((p) => p.id === sel.id)?.statusText;
+    return undefined;
+  });
   // Read the current height during the breakpoint render. A delayed resize
   // effect could mount Vaul with desktop snap points on a newly narrow screen.
   const viewportHeight = useSyncExternalStore(subscribeViewportHeight, getViewportHeight, () => 800);
@@ -223,19 +249,26 @@ export default function AppShell({ children }: { children: ReactNode }) {
       >
         <DrawerContent
           aria-describedby={undefined}
-          className="mt-0 h-[100dvh] rounded-t-[24px] border-t border-black/[0.08] bg-[#F7F7FA] shadow-[0_-10px_36px_rgba(0,0,0,0.18)] data-[vaul-drawer-direction=bottom]:max-h-[100dvh] dark:border-white/[0.12] dark:bg-[#1C1C1E] dark:shadow-[0_-14px_44px_rgba(0,0,0,0.62)]"
+          className="mt-0 h-[100dvh] rounded-t-[24px] border-t border-black/[0.08] bg-[#F2F2F7] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.65),0_-10px_36px_rgba(0,0,0,0.18)] data-[vaul-drawer-direction=bottom]:max-h-[100dvh] dark:border-white/[0.12] dark:bg-[#1C1C1E] dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.14),0_-14px_44px_rgba(0,0,0,0.62)]"
           handle={
-            <div className="relative flex h-11 shrink-0 items-center justify-center px-3">
-              <span aria-hidden className="h-[5px] w-9 rounded-full bg-black/[0.20] dark:bg-white/[0.28]" />
+            <div className="relative flex h-7 shrink-0 items-center justify-center px-3">
               <button
                 type="button"
                 onClick={() => setSnapIndex(snapIndex === MAP_STOP ? BROWSE_STOP : MAP_STOP)}
-                className="mac-callout absolute right-3 top-0 inline-flex min-h-11 items-center gap-1 rounded-full px-2.5 font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                aria-label={snapIndex === MAP_STOP ? 'Expand sheet' : 'Collapse sheet'}
+                className="flex h-7 w-24 items-center justify-center focus-visible:outline-none"
+              >
+                <span aria-hidden className="h-[4.5px] w-9 rounded-full bg-black/[0.22] dark:bg-white/[0.30]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSnapIndex(snapIndex === MAP_STOP ? BROWSE_STOP : MAP_STOP)}
+                className="absolute right-3 top-0 inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[12px] font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                 aria-label={snapIndex === MAP_STOP
                   ? selected ? `Show details for ${selectedName ?? 'selected place'}` : 'Browse campus places'
                   : 'Explore campus map'}
               >
-                {snapIndex === MAP_STOP ? <ChevronUp className="size-3.5" strokeWidth={1.8} /> : <ChevronDown className="size-3.5" strokeWidth={1.8} />}
+                {snapIndex === MAP_STOP ? <ChevronUp className="size-3.5" strokeWidth={1.85} /> : <ChevronDown className="size-3.5" strokeWidth={1.85} />}
                 {snapIndex === MAP_STOP ? selected ? 'Details' : 'Browse' : 'Map'}
               </button>
             </div>
@@ -243,29 +276,55 @@ export default function AppShell({ children }: { children: ReactNode }) {
         >
           <DrawerTitle className="sr-only">Campus availability browser</DrawerTitle>
           {snapIndex === MAP_STOP && (
-            <button
-              type="button"
-              onClick={() => setSnapIndex(BROWSE_STOP)}
-              aria-label={selected
-                ? `Show details for ${selectedName ?? 'selected place'}`
-                : 'Browse campus buildings and rooms'}
-              className="flex w-full items-center gap-3 rounded-[14px] px-5 pb-1 pt-0.5 text-left transition-colors active:bg-foreground/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
-            >
-              <span
-                aria-hidden
-                className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.45),0_2px_6px_rgba(0,136,255,0.28)]"
-              >
-                <MapPin className="size-4" strokeWidth={1.85} />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="mac-title3 max-w-[calc(100vw-8.5rem)] truncate text-foreground" title={selectedName}>
-                  {selected ? selectedName ?? 'Selected place' : 'Campus Rooms'}
-                </p>
-                <p className="mac-subhead mt-0.5 max-w-[calc(100vw-8.5rem)] truncate text-muted-foreground">
-                  {selectedRoomBuildingName ?? (selected ? 'Tap to view details' : 'Find buildings & rooms')}
-                </p>
-              </div>
-            </button>
+            <div className="px-4 pb-2 pt-0.5">
+              {selected ? (
+                <button
+                  type="button"
+                  onClick={() => setSnapIndex(BROWSE_STOP)}
+                  aria-label={`Show details for ${selectedName ?? 'selected place'}`}
+                  className="apple-glass-card flex w-full items-center gap-3 rounded-[14px] px-3.5 py-2.5 text-left transition-[background-color,transform] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                >
+                  {selectedBuildingStatus && (
+                    <span
+                      aria-hidden
+                      className={`size-2.5 shrink-0 rounded-full ${STATUS_DOT_CLASS[selectedBuildingStatus]}`}
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="mac-title3 truncate text-foreground" title={selectedName}>
+                      {selectedName ?? 'Selected place'}
+                    </p>
+                    <p className="mac-subhead mt-0.5 truncate tabular-nums text-muted-foreground">
+                      {selectedRoomBuildingName ?? selectedSummary ?? 'Tap to view details'}
+                    </p>
+                  </div>
+                  <span
+                    aria-hidden
+                    className="apple-recessed inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground"
+                  >
+                    <ChevronUp className="size-4" strokeWidth={1.85} />
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setSnapIndex(BROWSE_STOP)}
+                  aria-label="Search campus buildings, rooms, and classes"
+                  className="apple-recessed flex h-10 w-full items-center gap-2.5 rounded-full px-3.5 text-left transition-[background-color,transform] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                >
+                  <Search className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.85} aria-hidden />
+                  <span className="min-w-0 flex-1 truncate text-[15px] text-muted-foreground">
+                    Search places, rooms, classes…
+                  </span>
+                  {openBuildingCount > 0 && (
+                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-status-available/[0.14] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-status-available">
+                      <span aria-hidden className="size-1.5 rounded-full bg-status-available" />
+                      {openBuildingCount} open
+                    </span>
+                  )}
+                </button>
+              )}
+            </div>
           )}
           {/* Keep local dates and room state when temporarily exploring the map.
               Bound scrolling to the visible sheet, not its translated full height. */}
@@ -273,7 +332,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             className="flex min-h-0 shrink-0 flex-col overflow-hidden"
             style={{
               display: snapIndex === MAP_STOP ? 'none' : undefined,
-              height: `calc(100dvh * ${snapPoints[snapIndex]} - 2.75rem)`,
+              height: `calc(100dvh * ${snapPoints[snapIndex]} - 1.75rem)`,
             }}
           >
             {children}

@@ -13,11 +13,11 @@ export type BriefDetailKind = 'map' | 'residence' | null;
 
 /** Small but reachable sheet stop for exploring the 3D map on a phone. */
 export function mobileMapPeek(viewportHeight: number): number {
-  return Math.min(0.2, Math.max(0.12, 112 / viewportHeight));
+  return Math.min(0.18, Math.max(0.125, 104 / viewportHeight));
 }
 
 export function mobileSheetSnapPoints(viewportHeight: number, compactDetail = false, briefKind: BriefDetailKind = null): [number, number, number] {
-  const compactPeek = Math.min(0.58, Math.max(0.45, 380 / viewportHeight));
+  const compactPeek = Math.min(0.56, Math.max(0.48, 420 / viewportHeight));
   // Leave room for the title and actions even when a building name wraps.
   const briefHeight = briefKind === 'residence' ? 350 : 340;
   const briefPeek = Math.min(0.65, Math.max(0.34, briefHeight / viewportHeight));

@@ -7,7 +7,7 @@
 // shimmer so the app never looks frozen.
 
 import { useEffect, useRef, useState } from 'react';
-import { CloudOff, MapPin, RefreshCw } from 'lucide-react';
+import { CloudOff, RefreshCw } from 'lucide-react';
 import { useCampusStore } from '@/lib/store';
 import { PrimaryButton } from './ui-bits';
 
@@ -63,14 +63,7 @@ export function BootLoader() {
       `}</style>
 
       <div className="my-auto flex w-full flex-col items-center py-4">
-        {/* Authentic Campus Rooms macOS app icon + title */}
-        <div
-          aria-hidden
-          className="flex size-14 select-none items-center justify-center rounded-[15px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.45),0_10px_28px_-4px_rgba(0,136,255,0.44),0_2px_6px_rgba(0,136,255,0.22)]"
-        >
-          <MapPin className="size-7" strokeWidth={1.75} />
-        </div>
-        <h1 className="mac-title1 mt-4 select-none text-center text-foreground">Campus Rooms</h1>
+        <h1 className="mac-title1 select-none text-center text-foreground">Campus Rooms</h1>
         <p className="mac-body mt-1.5 text-center text-muted-foreground">{tagline}</p>
 
         {loading.status === 'loading' ? (

@@ -87,7 +87,7 @@ export function PanelFrame({
             type="button"
             onClick={onBack}
             aria-label={backLabel}
-            className="apple-recessed inline-flex size-7 shrink-0 items-center justify-center rounded-full text-foreground/85 transition-[background-color,color,transform] hover:bg-foreground/[0.08] hover:text-foreground active:scale-95"
+            className="apple-recessed inline-flex size-9 shrink-0 items-center justify-center rounded-full text-foreground/85 transition-[background-color,color,transform] hover:bg-foreground/[0.08] hover:text-foreground active:scale-95 sm:size-7"
           >
             <ChevronLeft className="size-4" strokeWidth={1.85} />
           </button>
@@ -219,7 +219,7 @@ export function PrimaryButton({
     <button
       type="button"
       className={cn(
-        'inline-flex h-9 items-center justify-center gap-2 rounded-[10px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] px-3.5 text-[13px] font-semibold leading-none text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.35),0_1.5px_4px_rgba(0,136,255,0.28)] transition-[opacity,transform] hover:opacity-95 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50',
+        'inline-flex h-10 items-center justify-center gap-2 rounded-[10px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] px-3.5 text-[14px] font-semibold leading-none text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.35),0_1.5px_4px_rgba(0,136,255,0.28)] transition-[opacity,transform] hover:opacity-95 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 sm:h-9 sm:text-[13px]',
         className
       )}
       {...props}
@@ -235,7 +235,7 @@ export function GhostButton({
     <button
       type="button"
       className={cn(
-        'apple-recessed inline-flex h-9 items-center justify-center gap-2 rounded-[10px] px-3.5 text-[13px] font-medium leading-none text-foreground transition-[background-color,transform] hover:bg-foreground/[0.08] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 dark:hover:bg-white/[0.11]',
+        'apple-recessed inline-flex h-10 items-center justify-center gap-2 rounded-[10px] px-3.5 text-[14px] font-medium leading-none text-foreground transition-[background-color,transform] hover:bg-foreground/[0.08] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 sm:h-9 sm:text-[13px] dark:hover:bg-white/[0.11]',
         className
       )}
       {...props}
@@ -260,7 +260,7 @@ export function DaySwitcher({
 }) {
   const isToday = dateKey === todayKey();
   const btnClass =
-    'apple-recessed inline-flex size-8 shrink-0 items-center justify-center rounded-[10px] text-foreground/80 transition-[background-color,color,transform] hover:bg-foreground/[0.08] hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-40';
+    'apple-recessed inline-flex size-9 shrink-0 items-center justify-center rounded-[10px] text-foreground/80 transition-[background-color,color,transform] hover:bg-foreground/[0.08] hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-40 sm:size-8';
 
   return (
     <div>
@@ -322,7 +322,7 @@ export function CloseButton({ onClose, label = 'Close' }: { onClose: () => void;
       type="button"
       onClick={onClose}
       aria-label={label}
-      className="apple-recessed inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] hover:bg-foreground/[0.09] hover:text-foreground active:scale-95"
+      className="apple-recessed inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] hover:bg-foreground/[0.09] hover:text-foreground active:scale-95 sm:size-7"
     >
       <X className="size-3.5" strokeWidth={1.85} />
     </button>

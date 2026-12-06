@@ -12,7 +12,6 @@ import {
   GraduationCap,
   Info,
   Layers,
-  MapPin,
   Moon,
   Star,
   Sun,
@@ -119,25 +118,16 @@ export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
     >
       <div className={cn(
         'flex items-center justify-between gap-2 px-3 pb-1 pt-3 sm:px-3.5',
-        !hasSidePanel && '!pb-1 !pt-1.5',
+        !hasSidePanel && '!px-4 !pb-1 !pt-0.5',
         isLandscapeSidePanel && '!px-3 !pb-1 !pt-2',
       )}>
-        <div className="flex min-w-0 items-center gap-2">
-          <span
-            aria-hidden
-            className={cn(
-              'flex size-[26px] shrink-0 items-center justify-center rounded-[7px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.45),0_1.5px_4px_rgba(0,136,255,0.28)]',
-              isLandscapeSidePanel && '!size-6 !rounded-[7px]'
-            )}
-          >
-            <MapPin className={cn('size-3.5', isLandscapeSidePanel && 'size-3')} strokeWidth={2.0} />
-          </span>
+        <div className="flex min-w-0 items-center">
           <h1 className={cn('mac-title2 truncate whitespace-nowrap text-foreground', isLandscapeSidePanel && '!text-[15.5px]')}>
             Campus Rooms
           </h1>
         </div>
 
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className={cn('flex shrink-0 items-center', hasSidePanel ? 'gap-0.5' : 'gap-1')}>
           <div ref={layersRef} className="relative">
             <motion.button
               ref={layersBtnRef}
@@ -155,7 +145,7 @@ export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
                 menuOpen && 'bg-foreground/[0.08] text-foreground',
               )}
             >
-              <Layers className="size-[15px]" strokeWidth={1.65} />
+              <Layers className={cn(hasSidePanel ? 'size-[15px]' : 'size-[17px]')} strokeWidth={1.65} />
               {hasCustomLayers && (
                 <span aria-hidden className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-primary" />
               )}
@@ -170,7 +160,10 @@ export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -4, scale: 0.97 }}
                   transition={APPLE_SPRING_QUICK}
-                  className="apple-glass-hud absolute right-0 top-full z-40 mt-1.5 w-52 origin-top-right rounded-[16px] p-[5px]"
+                  className={cn(
+                    'apple-glass-hud absolute right-0 top-full z-40 mt-1.5 origin-top-right rounded-[16px] p-[5px]',
+                    hasSidePanel ? 'w-52' : 'w-56',
+                  )}
                 >
                   <div className="space-y-0.5">
                     {PRIMARY_LAYERS.map(({ key, label, icon: Icon, tint }) => {
@@ -181,7 +174,10 @@ export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
                           type="button"
                           onClick={() => toggleOverlay(key)}
                           aria-pressed={active}
-                          className="group flex h-7 w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
+                          className={cn(
+                            'group flex w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left font-medium text-foreground transition-colors hover:bg-primary hover:text-primary-foreground',
+                            hasSidePanel ? 'h-7 text-[12.5px]' : 'h-10 text-[14px]',
+                          )}
                         >
                           <Icon className={cn('size-3.5 shrink-0 transition-colors group-hover:text-primary-foreground', active ? tint : 'text-muted-foreground')} strokeWidth={1.75} />
                           <span className="flex-1">{label}</span>
@@ -203,7 +199,10 @@ export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
                             type="button"
                             onClick={() => toggleOverlay(key)}
                             aria-pressed={active}
-                            className="group flex h-7 w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[12.5px] font-medium text-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
+                            className={cn(
+                              'group flex w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left font-medium text-foreground transition-colors hover:bg-primary hover:text-primary-foreground',
+                              hasSidePanel ? 'h-7 text-[12.5px]' : 'h-10 text-[14px]',
+                            )}
                           >
                             <Icon className={cn('size-3.5 shrink-0 transition-colors group-hover:text-primary-foreground', active ? tint : 'text-muted-foreground')} strokeWidth={1.75} />
                             <span className="flex-1">{label}</span>
@@ -220,7 +219,10 @@ export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
                         setLayersOpen(false);
                         setLegendOpen(true);
                       }}
-                      className="group flex h-7 w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[12px] font-medium text-muted-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
+                      className={cn(
+                        'group flex w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left font-medium text-muted-foreground transition-colors hover:bg-primary hover:text-primary-foreground',
+                        hasSidePanel ? 'h-7 text-[12px]' : 'h-10 text-[13.5px]',
+                      )}
                     >
                       <Info className="size-3.5 shrink-0 transition-colors group-hover:text-primary-foreground" strokeWidth={1.75} />
                       <span>Map guide & credits</span>
@@ -240,7 +242,7 @@ export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
             title="Favorites"
             className={cn('relative inline-flex items-center justify-center rounded-full text-foreground/65 transition-colors hover:bg-foreground/[0.07] hover:text-foreground', btnSize)}
           >
-            <Star className={cn('size-[15px]', favoritesCount > 0 && 'text-status-opening-soon')} strokeWidth={1.65} />
+            <Star className={cn(hasSidePanel ? 'size-[15px]' : 'size-[17px]', favoritesCount > 0 && 'text-status-opening-soon')} strokeWidth={1.65} />
           </motion.button>
 
           <motion.button
@@ -262,7 +264,7 @@ export function AppHeader({ collapsed = false }: { collapsed?: boolean }) {
                 transition={{ duration: 0.16 }}
                 className="inline-flex items-center justify-center"
               >
-                <TimeIcon className="size-[15px]" strokeWidth={1.65} />
+                <TimeIcon className={cn(hasSidePanel ? 'size-[15px]' : 'size-[17px]')} strokeWidth={1.65} />
               </motion.span>
             </AnimatePresence>
             {timeState === 'auto' && (

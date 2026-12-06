@@ -263,7 +263,7 @@ export function RoomTimeline({ room }: { room: RoomEntry }) {
         {/* Concentric pill track */}
         <div
           className={cn(
-            'relative h-[20px] overflow-hidden rounded-full border border-black/[0.06] dark:border-white/[0.10]',
+            'relative h-[24px] overflow-hidden rounded-full border border-black/[0.06] sm:h-[20px] dark:border-white/[0.10]',
             isLibCal
               ? 'bg-foreground/[0.06] dark:bg-white/[0.07]'
               : 'bg-status-available/[0.16] dark:bg-status-available/[0.19]',

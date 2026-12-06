@@ -1387,14 +1387,14 @@ export default function CampusMap3D() {
       ) : null}
 
       {sceneState === 'ready' ? (
-        <div className="absolute right-4 top-4 z-20 flex flex-col items-end gap-2 opacity-95 transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100 max-[479px]:right-3 max-[479px]:top-3 max-[479px]:flex-row max-[479px]:items-center">
-          <div className="apple-glass-hud flex flex-col items-center rounded-full p-[3px] max-[479px]:flex-row">
+        <div className="absolute right-4 top-4 z-20 flex flex-col items-end gap-2 opacity-95 transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100 max-[479px]:right-3 max-[479px]:top-[max(0.75rem,env(safe-area-inset-top))]">
+          <div className="apple-glass-hud flex flex-col items-center rounded-full p-[3px]">
             <motion.button
               type="button"
               whileTap={{ scale: 0.90 }}
               transition={APPLE_SPRING_QUICK}
               onClick={toggleTilt}
-              className="font-rounded flex h-[30px] w-[30px] items-center justify-center rounded-full text-[11px] font-semibold tracking-[-0.01em] tabular-nums text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+              className="font-rounded flex h-[30px] w-[30px] items-center justify-center rounded-full text-[11px] font-semibold tracking-[-0.01em] tabular-nums text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 max-[479px]:h-[38px] max-[479px]:w-[38px] max-[479px]:text-[12px]"
               title={is3D ? 'Switch to 2D view' : 'Switch to 3D view'}
               aria-label={is3D ? 'Switch to 2D view' : 'Switch to 3D view'}
             >
@@ -1408,32 +1408,32 @@ export default function CampusMap3D() {
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.75 }}
                   transition={APPLE_SPRING_QUICK}
-                  className="flex flex-col items-center max-[479px]:flex-row"
+                  className="flex flex-col items-center"
                 >
-                  <span aria-hidden className="my-0.5 h-[0.5px] w-4 bg-black/[0.11] dark:bg-white/[0.15] max-[479px]:mx-0.5 max-[479px]:my-0 max-[479px]:h-4 max-[479px]:w-[0.5px]" />
+                  <span aria-hidden className="my-0.5 h-[0.5px] w-4 bg-black/[0.11] dark:bg-white/[0.15]" />
                   <motion.button
                     type="button"
                     whileTap={{ scale: 0.90 }}
                     transition={APPLE_SPRING_QUICK}
                     onClick={recenter}
-                    className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/75"
+                    className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-foreground transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/75 max-[479px]:h-[38px] max-[479px]:w-[38px]"
                     title="Recenter map"
                     aria-label="Recenter map"
                   >
                     <span ref={setCompassIconRef} className="inline-flex items-center justify-center">
-                      <Compass className="h-[14px] w-[14px]" strokeWidth={1.65} aria-hidden />
+                      <Compass className="h-[14px] w-[14px] max-[479px]:h-[16px] max-[479px]:w-[16px]" strokeWidth={1.65} aria-hidden />
                     </span>
                   </motion.button>
                 </motion.div>
               )}
             </AnimatePresence>
-            <span aria-hidden className="my-0.5 h-[0.5px] w-4 bg-black/[0.11] dark:bg-white/[0.15] max-[479px]:mx-0.5 max-[479px]:my-0 max-[479px]:h-4 max-[479px]:w-[0.5px]" />
+            <span aria-hidden className="my-0.5 h-[0.5px] w-4 bg-black/[0.11] dark:bg-white/[0.15]" />
             <motion.button
               type="button"
               whileTap={{ scale: 0.90 }}
               transition={APPLE_SPRING_QUICK}
               onClick={toggleGeolocate}
-              className={`flex h-[30px] w-[30px] items-center justify-center rounded-full transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ${
+              className={`flex h-[30px] w-[30px] items-center justify-center rounded-full transition-colors hover:bg-black/[0.06] dark:hover:bg-white/[0.10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 max-[479px]:h-[38px] max-[479px]:w-[38px] ${
                 geoActive ? 'text-primary' : 'text-foreground'
               }`}
               title={geoActive ? 'Stop showing my location' : 'Show my location'}
@@ -1441,7 +1441,7 @@ export default function CampusMap3D() {
               aria-pressed={geoActive}
             >
               {/* SF Symbol location / location.fill diagonal arrow */}
-              <svg viewBox="0 0 16 16" className="h-[14px] w-[14px]" aria-hidden>
+              <svg viewBox="0 0 16 16" className="h-[14px] w-[14px] max-[479px]:h-[16px] max-[479px]:w-[16px]" aria-hidden>
                 <path
                   d="M13.65 2.35L2.45 7.25c-.45.2-.42.86.05 1.01l4.42 1.4 1.4 4.42c.15.47.81.5 1.01.05l4.9-11.2a.45.45 0 00-.58-.58z"
                   fill={geoActive ? 'currentColor' : 'none'}
@@ -1452,7 +1452,7 @@ export default function CampusMap3D() {
               </svg>
             </motion.button>
           </div>
-          <div className="apple-glass-hud flex flex-col items-center rounded-full p-[3px] max-[479px]:flex-row">
+          <div className="apple-glass-hud flex flex-col items-center rounded-full p-[3px] max-[479px]:hidden">
             <motion.button
               type="button"
               whileTap={{ scale: 0.90 }}
@@ -1483,7 +1483,7 @@ export default function CampusMap3D() {
       <MapLegendChip3D dimmed={mapMoving} />
 
       {loadingStatus === 'idle' || loadingStatus === 'loading' ? (
-        <div className={`pointer-events-none absolute left-3 z-10 ${hasSidePanelUI ? 'top-3' : 'top-14'}`}>
+        <div className={`pointer-events-none absolute left-3 z-10 ${hasSidePanelUI ? 'top-3' : 'top-[calc(max(0.75rem,env(safe-area-inset-top))+3rem)]'}`}>
           <div className="apple-glass-hud flex items-center gap-2 rounded-full px-3.5 py-1.5">
             <span className="h-2 w-2 animate-pulse rounded-full bg-status-opening-soon" />
             <span className="text-[11px] font-medium text-muted-foreground">
@@ -1494,7 +1494,7 @@ export default function CampusMap3D() {
       ) : null}
 
       {loadingStatus === 'error' ? (
-        <div className={`pointer-events-none absolute left-3 z-10 ${hasSidePanelUI ? 'top-3' : 'top-14'}`}>
+        <div className={`pointer-events-none absolute left-3 z-10 ${hasSidePanelUI ? 'top-3' : 'top-[calc(max(0.75rem,env(safe-area-inset-top))+3rem)]'}`}>
           <div className="apple-glass-hud flex items-center gap-2 rounded-full px-3.5 py-1.5">
             <span className="h-2 w-2 rounded-full bg-status-unavailable" />
             <span className="text-[11px] font-medium text-muted-foreground">

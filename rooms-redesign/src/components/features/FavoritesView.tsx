@@ -121,7 +121,7 @@ export function FavoritesView() {
             {items.map((item) => (
               <div
                 key={item.key}
-                className="group flex items-center gap-1.5 rounded-[10px] px-2 py-[7px] transition-colors hover:bg-foreground/[0.045] active:bg-foreground/[0.08] dark:hover:bg-white/[0.065] dark:active:bg-white/[0.10]"
+                className="group flex items-center gap-1.5 rounded-[10px] px-2 py-2.5 transition-colors hover:bg-foreground/[0.045] active:bg-foreground/[0.08] sm:py-[7px] dark:hover:bg-white/[0.065] dark:active:bg-white/[0.10]"
               >
                 <button
                   type="button"
@@ -162,7 +162,7 @@ export function FavoritesView() {
                     playSelectionHaptic();
                     toggleFavorite(item.key);
                   }}
-                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,opacity] hover:bg-foreground/[0.08] hover:text-foreground focus-visible:opacity-100 sm:size-7 sm:[@media(hover:hover)]:opacity-0 sm:[@media(hover:hover)]:group-hover:opacity-100 sm:[@media(hover:hover)]:group-focus-within:opacity-100 dark:hover:bg-white/[0.10]"
+                  className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,opacity] hover:bg-foreground/[0.08] hover:text-foreground focus-visible:opacity-100 sm:size-7 sm:[@media(hover:hover)]:opacity-0 sm:[@media(hover:hover)]:group-hover:opacity-100 sm:[@media(hover:hover)]:group-focus-within:opacity-100 dark:hover:bg-white/[0.10]"
                 >
                   <X className="size-3.5" strokeWidth={1.75} />
                 </button>

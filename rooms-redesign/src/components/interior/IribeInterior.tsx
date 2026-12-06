@@ -113,7 +113,7 @@ export default function IribeInterior(){
      <button type="button" onClick={()=>setSources(false)} className="float-right flex size-7 items-center justify-center rounded-full bg-black/[0.06] transition-colors hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15" aria-label="Close references"><X className="size-3.5" strokeWidth={1.85} aria-hidden/></button>
      <h2 className="mac-title1">Built from references</h2>
      <p className="mac-body my-3 leading-relaxed text-black/65 dark:text-white/65">A recreation in progress from public UMD plans and HDR photographs. Dimensions and unphotographed details are estimates.</p>
-     <h3 className="mac-section-header mt-6 uppercase tracking-wider text-black/55 dark:text-white/55">Accuracy and coverage</h3>
+     <h3 className="mac-section-header mt-6 text-black/60 dark:text-white/60">Accuracy and coverage</h3>
      {([
       ['Verified features',INTERIOR_FIDELITY.verified],
       ['Estimated details',INTERIOR_FIDELITY.estimated],
@@ -122,7 +122,7 @@ export default function IribeInterior(){
       <summary className="mac-headline cursor-pointer">{title}</summary>
       <ul className="mac-body mt-3 list-disc space-y-2 pl-5 leading-relaxed text-black/65 dark:text-white/65">{items.map(item=><li key={item}>{item}</li>)}</ul>
      </details>)}
-     <h3 className="mac-section-header mb-1 mt-6 uppercase tracking-wider text-black/55 dark:text-white/55">Source record</h3>
+     <h3 className="mac-section-header mb-1 mt-6 text-black/60 dark:text-white/60">Source record</h3>
      {IRIBE_REFERENCES.map(s=><details key={s.title} className="apple-hairline border-b py-3">
       <summary className="mac-headline cursor-pointer">{s.title}</summary>
       <p className="mac-body mb-3 mt-2 leading-relaxed text-black/65 dark:text-white/65">{s.evidence}</p>

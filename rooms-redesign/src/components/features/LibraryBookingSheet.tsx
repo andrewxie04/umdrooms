@@ -690,7 +690,7 @@ export function LibraryBookingSheet() {
               <div
                 key={`${block?.start ?? idx}`}
                 className={cn(
-                  'flex items-center justify-between gap-3 rounded-[12px] px-3.5 py-2.5 transition-colors',
+                  'flex min-h-[54px] items-center justify-between gap-3 rounded-[12px] px-3.5 py-2.5 transition-colors sm:min-h-0',
                   activeNow
                     ? 'border border-status-available/35 bg-status-available/[0.10] dark:bg-status-available/[0.14]'
                     : 'apple-glass-card'
@@ -719,7 +719,7 @@ export function LibraryBookingSheet() {
                       : `Reserve ${startLabel} to ${endLabel} on LibCal`
                   }
                   onClick={IN_APP_BOOKING_ENABLED ? () => startBooking(block) : openLibCal}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] px-3 text-[12px] font-semibold text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.35),0_1.5px_4px_rgba(0,136,255,0.28)] transition-[opacity,transform] hover:opacity-95 active:scale-[0.98]"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] px-3.5 text-[13px] font-semibold text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.35),0_1.5px_4px_rgba(0,136,255,0.28)] transition-[opacity,transform] hover:opacity-95 active:scale-[0.98] sm:h-8 sm:px-3 sm:text-[12px]"
                 >
                   {IN_APP_BOOKING_ENABLED ? (
                     'Book'

@@ -317,69 +317,96 @@ export function SearchBar() {
   const shortcutLabel = isApplePlatform() ? '⌘K' : 'Ctrl K';
 
   return (
-    <div ref={rootRef} className={cn('relative shrink-0 px-3 pt-1.5 sm:px-3.5', !hasSidePanel && '!pt-2', isLandscapeSidePanel && '!px-3 !pt-1.5')}>
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" strokeWidth={1.85} />
-        <input
-          ref={inputRef}
-          type="text"
-          value={searchQuery}
-          disabled={!ready}
-          onChange={(e) => {
-            setSearchQuery(e.target.value);
-            setOpen(true);
-            setKeyboardNav(false);
-            expandMobileSheet();
-          }}
-          onFocus={() => {
-            setFocused(true);
-            setOpen(true);
-            expandMobileSheet();
-          }}
-          onBlur={() => {
-            setFocused(false);
-          }}
-          onKeyDown={onKeyDown}
-          placeholder={ready ? 'Places, rooms, classes…' : 'Loading campus…'}
-          aria-label="Search campus places, rooms, and classes"
-          role="combobox"
-          aria-expanded={showDropdown}
-          aria-controls="rooms-search-results"
-          aria-activedescendant={
-            showDropdown && showActiveHighlight && flatResults[activeIndex] ? `search-result-${activeIndex}` : undefined
-          }
-          className={cn(
-            'apple-recessed w-full rounded-full pl-8 text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground/80 focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60',
-            compactDesktop ? 'h-[30px] text-[13px] leading-[16px] tracking-[-0.006em]' : 'h-9 text-base',
-            showShortcutBadge ? 'pr-14' : 'pr-9',
+    <div ref={rootRef} className={cn('relative shrink-0 px-3 pt-1.5 sm:px-3.5', !hasSidePanel && '!px-4 !pt-1.5', isLandscapeSidePanel && '!px-3 !pt-1.5')}>
+      <div className="flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Search
+            className={cn(
+              'pointer-events-none absolute top-1/2 -translate-y-1/2 text-muted-foreground',
+              hasSidePanel ? 'left-3 size-3.5' : 'left-3.5 size-4',
+            )}
+            strokeWidth={1.85}
+          />
+          <input
+            ref={inputRef}
+            type="text"
+            value={searchQuery}
+            disabled={!ready}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setOpen(true);
+              setKeyboardNav(false);
+              expandMobileSheet();
+            }}
+            onFocus={() => {
+              setFocused(true);
+              setOpen(true);
+              expandMobileSheet();
+            }}
+            onBlur={() => {
+              setFocused(false);
+            }}
+            onKeyDown={onKeyDown}
+            placeholder={ready ? 'Places, rooms, classes…' : 'Loading campus…'}
+            aria-label="Search campus places, rooms, and classes"
+            role="combobox"
+            aria-expanded={showDropdown}
+            aria-controls="rooms-search-results"
+            aria-activedescendant={
+              showDropdown && showActiveHighlight && flatResults[activeIndex] ? `search-result-${activeIndex}` : undefined
+            }
+            className={cn(
+              'apple-recessed w-full rounded-full text-foreground outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground/80 focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60',
+              hasSidePanel ? 'pl-8' : 'pl-9',
+              compactDesktop
+                ? 'h-[30px] text-[13px] leading-[16px] tracking-[-0.006em]'
+                : hasSidePanel ? 'h-9 text-base' : 'h-10 text-base',
+              showShortcutBadge ? 'pr-14' : hasSidePanel ? 'pr-9' : 'pr-10',
+            )}
+          />
+          {showShortcutBadge && (
+            <kbd
+              aria-hidden
+              className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 items-center rounded-[5px] border border-black/[0.08] bg-black/[0.045] px-1.5 py-[1px] font-sans text-[10.5px] font-medium leading-[14px] tracking-[0.01em] text-muted-foreground/75 dark:border-white/[0.11] dark:bg-white/[0.07] sm:inline-flex"
+            >
+              {shortcutLabel}
+            </kbd>
           )}
-        />
-        {showShortcutBadge && (
-          <kbd
-            aria-hidden
-            className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 items-center rounded-[5px] border border-black/[0.08] bg-black/[0.045] px-1.5 py-[1px] font-sans text-[10.5px] font-medium leading-[14px] tracking-[0.01em] text-muted-foreground/75 dark:border-white/[0.11] dark:bg-white/[0.07] sm:inline-flex"
-          >
-            {shortcutLabel}
-          </kbd>
-        )}
-        {searchQuery && (
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => {
+                setSearchQuery('');
+                setOpen(false);
+                setKeyboardNav(false);
+                inputRef.current?.focus();
+              }}
+              className={cn(
+                'group absolute top-1/2 inline-flex -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-primary',
+                compactDesktop ? 'right-1 size-7' : 'right-0.5 size-9',
+              )}
+            >
+              <span className="inline-flex size-4 items-center justify-center rounded-full bg-foreground/25 text-background transition-colors group-hover:bg-foreground/40">
+                <X className="size-2.5" strokeWidth={2.5} aria-hidden />
+              </span>
+            </button>
+          )}
+        </div>
+        {!hasSidePanel && (focused || searchQuery) && (
           <button
             type="button"
-            aria-label="Clear search"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               setSearchQuery('');
               setOpen(false);
+              setFocused(false);
               setKeyboardNav(false);
-              inputRef.current?.focus();
+              inputRef.current?.blur();
             }}
-            className={cn(
-              'group absolute top-1/2 inline-flex -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-primary',
-              compactDesktop ? 'right-1 size-7' : 'right-0 size-9',
-            )}
+            className="shrink-0 px-1 py-1.5 text-[15px] font-normal text-primary transition-opacity active:opacity-65"
           >
-            <span className="inline-flex size-4 items-center justify-center rounded-full bg-foreground/25 text-background transition-colors group-hover:bg-foreground/40">
-              <X className="size-2.5" strokeWidth={2.5} aria-hidden />
-            </span>
+            Cancel
           </button>
         )}
       </div>
@@ -437,7 +464,8 @@ export function SearchBar() {
                         }}
                         onClick={() => activate(result)}
                         className={cn(
-                          'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left text-[13px] leading-[16px] transition-colors',
+                          'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left transition-colors',
+                          hasSidePanel ? 'py-[7px] text-[13px] leading-[16px]' : 'min-h-[44px] py-2 text-[14.5px] leading-[18px]',
                           isActive
                             ? 'bg-primary text-primary-foreground'
                             : 'text-foreground active:bg-foreground/[0.06] dark:active:bg-white/[0.08]',
@@ -497,7 +525,8 @@ export function SearchBar() {
                         }}
                         onClick={() => activate(result)}
                         className={cn(
-                          'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left text-[13px] leading-[16px] transition-colors',
+                          'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left transition-colors',
+                          hasSidePanel ? 'py-[7px] text-[13px] leading-[16px]' : 'min-h-[44px] py-2 text-[14.5px] leading-[18px]',
                           isActive
                             ? 'bg-primary text-primary-foreground'
                             : 'text-foreground active:bg-foreground/[0.06] dark:active:bg-white/[0.08]',
@@ -549,7 +578,8 @@ export function SearchBar() {
                         }}
                         onClick={() => activate(result)}
                         className={cn(
-                          'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left text-[13px] leading-[16px] transition-colors',
+                          'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left transition-colors',
+                          hasSidePanel ? 'py-[7px] text-[13px] leading-[16px]' : 'min-h-[44px] py-2 text-[14.5px] leading-[18px]',
                           isActive
                             ? 'bg-primary text-primary-foreground'
                             : 'text-foreground active:bg-foreground/[0.06] dark:active:bg-white/[0.08]',
@@ -609,7 +639,8 @@ export function SearchBar() {
                         }}
                         onClick={() => activate(result)}
                         className={cn(
-                          'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left text-[13px] leading-[16px] transition-colors',
+                          'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left transition-colors',
+                          hasSidePanel ? 'py-[7px] text-[13px] leading-[16px]' : 'min-h-[44px] py-2 text-[14.5px] leading-[18px]',
                           isActive
                             ? 'bg-primary text-primary-foreground'
                             : 'text-foreground active:bg-foreground/[0.06] dark:active:bg-white/[0.08]',
@@ -660,7 +691,8 @@ export function SearchBar() {
                         }}
                         onClick={() => activate(result)}
                         className={cn(
-                          'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left text-[13px] leading-[16px] transition-colors',
+                          'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left transition-colors',
+                          hasSidePanel ? 'py-[7px] text-[13px] leading-[16px]' : 'min-h-[44px] py-2 text-[14.5px] leading-[18px]',
                           isActive
                             ? 'bg-primary text-primary-foreground'
                             : 'text-foreground active:bg-foreground/[0.06] dark:active:bg-white/[0.08]',

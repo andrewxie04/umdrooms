@@ -195,7 +195,7 @@ export function BuildingDetail() {
       {/* Sticky navigation transitions cleanly into an elevated translucent bar on scroll. */}
       <div
         className={cn(
-          'shrink-0 border-b px-3 py-2 transition-[border-color,background-color,box-shadow] duration-200 sm:px-3.5',
+          'shrink-0 border-b px-4 py-2 transition-[border-color,background-color,box-shadow] duration-200 sm:px-3.5',
           detailScrolled
             ? 'apple-hairline bg-[#F7F7FA]/95 shadow-[0_1px_10px_rgba(0,0,0,0.06)] dark:bg-[#1C1C1E]/95 dark:shadow-[0_1px_12px_rgba(0,0,0,0.32)] sm:bg-background/75 sm:dark:bg-[#1A1A1E]/75'
             : 'border-transparent bg-transparent',
@@ -212,16 +212,16 @@ export function BuildingDetail() {
           >
             {building.name}
           </span>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-1">
             <Button
               variant="ghost"
               size="icon-sm"
               onClick={() => focusPlaceOnMap(building.lat, building.lng, selectedRoomId ? 18.2 : 18)}
               aria-label={`View ${building.name} on 3D map`}
               title="View on 3D map"
-              className="apple-recessed size-8 rounded-full text-foreground/80 hover:bg-foreground/[0.08] hover:text-primary sm:size-7"
+              className="apple-recessed size-9 rounded-full text-foreground/80 hover:bg-foreground/[0.08] hover:text-primary sm:size-7"
             >
-              <MapPin className="size-3.5" strokeWidth={1.65} />
+              <MapPin className="size-4 sm:size-3.5" strokeWidth={1.65} />
             </Button>
             <Button
               variant="ghost"
@@ -233,11 +233,11 @@ export function BuildingDetail() {
               aria-label={isFavorite ? `Remove ${building.name} from favorites` : `Add ${building.name} to favorites`}
               aria-pressed={isFavorite}
               title={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
-              className={cn('apple-recessed size-8 rounded-full hover:bg-foreground/[0.08] sm:size-7', isFavorite && 'text-status-opening-soon')}
+              className={cn('apple-recessed size-9 rounded-full hover:bg-foreground/[0.08] sm:size-7', isFavorite && 'text-status-opening-soon')}
             >
-              <Star className={cn('size-3.5', isFavorite && 'fill-current')} strokeWidth={1.65} />
+              <Star className={cn('size-4 sm:size-3.5', isFavorite && 'fill-current')} strokeWidth={1.65} />
             </Button>
-            <Button asChild variant="outline" size="sm" className="mac-callout h-8 shrink-0 whitespace-nowrap rounded-full border-primary/35 bg-primary/[0.12] px-2.5 font-semibold text-primary hover:bg-primary/[0.18] hover:text-primary dark:bg-primary/[0.22] min-[360px]:px-3 sm:h-7 sm:px-2.5">
+            <Button asChild variant="outline" size="sm" className="mac-callout h-9 shrink-0 whitespace-nowrap rounded-full border-primary/35 bg-primary/[0.12] px-3 font-semibold text-primary hover:bg-primary/[0.18] hover:text-primary dark:bg-primary/[0.22] sm:h-7 sm:px-2.5">
               <a
                 href={getNavigationUrl(building.lat, building.lng)}
                 target="_blank"
@@ -268,14 +268,14 @@ export function BuildingDetail() {
         tabIndex={0}
       >
         <div ref={contentRef}>
-          <div className="apple-hairline border-b px-3.5 pb-3.5 pt-1.5 sm:px-4">
+          <div className="apple-hairline border-b px-4 pb-3.5 pt-1.5 sm:px-4">
             {building.code === 'IRB' && (
               <motion.button
                 type="button"
                 whileTap={{ scale: 0.97 }}
                 transition={APPLE_SPRING_QUICK}
                 onClick={() => useInteriorStore.getState().enter()}
-                className="mb-3.5 flex h-9 w-full items-center justify-between rounded-[10px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] px-3.5 text-[13px] font-semibold text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.35),0_2px_6px_rgba(0,136,255,0.28)] transition-opacity hover:opacity-90"
+                className="mb-3.5 flex h-11 w-full items-center justify-between rounded-[12px] bg-gradient-to-b from-[#2CA0FF] to-[#0088FF] px-4 text-[14px] font-semibold text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.35),0_2px_6px_rgba(0,136,255,0.28)] transition-opacity hover:opacity-90 sm:h-9 sm:rounded-[10px] sm:px-3.5 sm:text-[13px]"
               >
                 Enter 3D building <span aria-hidden>↗</span>
               </motion.button>
@@ -310,7 +310,7 @@ export function BuildingDetail() {
           </div>
 
           {/* Full room list — all rooms stay visible, available first */}
-          <div className="space-y-2.5 px-3.5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] pt-3 sm:px-4 sm:pb-5">
+          <div className="space-y-2.5 px-4 pb-[calc(1.75rem+env(safe-area-inset-bottom))] pt-3 sm:px-4 sm:pb-5">
             {(building.dataIssueSource === 'classrooms' || building.dataIssueSource === 'both') && (
               <div role="status" className="mac-callout flex items-center gap-3 rounded-[12px] border border-status-opening-soon/30 bg-status-opening-soon/10 px-3 py-2.5 font-normal text-foreground">
                 <p className="min-w-0 flex-1">
@@ -348,7 +348,7 @@ export function BuildingDetail() {
                   aria-pressed={onlyAvailable}
                   aria-label={onlyAvailable ? 'Show all rooms' : 'Show available rooms only'}
                   className={cn(
-                    'h-7 shrink-0 rounded-full border px-2.5 text-[11px] font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                    'h-8 shrink-0 rounded-full border px-3 text-[12px] font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:h-7 sm:px-2.5 sm:text-[11px]',
                     onlyAvailable
                       ? 'border-primary/40 bg-primary/[0.13] text-primary dark:bg-primary/[0.22]'
                       : 'apple-recessed text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground',
@@ -396,7 +396,7 @@ function BackRow({ onBack }: { onBack: () => void }) {
       type="button"
       onClick={onBack}
       aria-label="Back to all buildings"
-      className="apple-recessed mac-callout inline-flex h-8 shrink-0 items-center gap-0.5 rounded-full pl-2 pr-3 font-medium text-foreground transition-colors hover:bg-foreground/[0.08] sm:h-7 sm:pl-1.5 sm:pr-2.5"
+      className="apple-recessed inline-flex h-9 shrink-0 items-center gap-0.5 rounded-full pl-2.5 pr-3.5 text-[13px] font-medium text-foreground transition-colors hover:bg-foreground/[0.08] sm:h-7 sm:pl-1.5 sm:pr-2.5 sm:text-[12px]"
     >
       <ChevronLeft className="size-3.5" strokeWidth={1.85} />
       Back

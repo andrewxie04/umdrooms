@@ -145,7 +145,7 @@ export function LegendSheet() {
                     <span className="mac-headline text-foreground">{row.label}</span>
                     <span
                       className={cn(
-                        'mac-caption rounded-full px-2 py-0.5 font-semibold uppercase tracking-wide',
+                        'mac-caption rounded-full px-2 py-0.5 font-semibold',
                         active
                           ? 'bg-status-available/[0.12] text-status-available ring-1 ring-inset ring-status-available/25 dark:bg-status-available/[0.18]'
                           : 'apple-recessed text-muted-foreground'

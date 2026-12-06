@@ -37,6 +37,7 @@ const BuildingRow = memo(function BuildingRow({
   isFavorite,
   roomCountLabel,
   compact = false,
+  mobileTouch = false,
   onOpen,
   onToggleFavorite,
 }: {
@@ -44,6 +45,7 @@ const BuildingRow = memo(function BuildingRow({
   isFavorite: boolean;
   roomCountLabel: string;
   compact?: boolean;
+  mobileTouch?: boolean;
   onOpen: (building: BuildingEntry) => void;
   onToggleFavorite: (code: string) => void;
 }) {
@@ -55,8 +57,10 @@ const BuildingRow = memo(function BuildingRow({
   return (
     <div
       className={cn(
-        'rooms-list-row group relative flex w-full select-none items-center gap-2.5 rounded-[10px] px-2 text-left transition-[colors,opacity] hover:bg-foreground/[0.045] active:bg-foreground/[0.08] dark:hover:bg-white/[0.065] dark:active:bg-white/[0.10]',
-        compact ? 'py-[5px] opacity-68 hover:opacity-100' : 'py-[7px]',
+        'rooms-list-row group relative flex w-full select-none items-center gap-2.5 rounded-[10px] text-left transition-[colors,opacity,transform] hover:bg-foreground/[0.045] active:bg-foreground/[0.08] dark:hover:bg-white/[0.065] dark:active:bg-white/[0.10]',
+        mobileTouch
+          ? cn('min-h-[58px] px-2.5 py-2.5 active:scale-[0.99]', compact && 'min-h-[52px] py-2 opacity-70 hover:opacity-100')
+          : cn('px-2', compact ? 'py-[5px] opacity-68 hover:opacity-100' : 'py-[7px]'),
       )}
     >
       <button
@@ -67,16 +71,32 @@ const BuildingRow = memo(function BuildingRow({
       />
       <span
         className={cn(
-          'apple-recessed mac-caption pointer-events-none flex shrink-0 items-center justify-center rounded-[8px] font-semibold tabular-nums text-muted-foreground transition-colors group-hover:text-foreground',
-          compact ? 'size-7' : 'size-8',
+          'apple-recessed pointer-events-none flex shrink-0 items-center justify-center font-semibold tabular-nums text-muted-foreground transition-colors group-hover:text-foreground',
+          mobileTouch
+            ? compact ? 'size-9 rounded-[9px] text-[10.5px]' : 'size-10 rounded-[10px] text-[11px]'
+            : cn('mac-caption rounded-[8px]', compact ? 'size-7' : 'size-8'),
         )}
         aria-hidden
       >
         {building.code.slice(0, 3)}
       </span>
       <span className="pointer-events-none min-w-0 flex-1">
-        <span className={cn('mac-headline line-clamp-2 text-foreground', compact && 'font-medium')}>{building.name}</span>
-        <span className="mac-subhead mt-0.5 flex items-center gap-1.5 truncate text-muted-foreground">
+        <span
+          className={cn(
+            'line-clamp-2 text-foreground',
+            mobileTouch
+              ? cn('text-[14.5px] leading-[19px] tracking-[-0.01em]', compact ? 'font-medium' : 'font-semibold')
+              : cn('mac-headline', compact && 'font-medium'),
+          )}
+        >
+          {building.name}
+        </span>
+        <span
+          className={cn(
+            'mt-0.5 flex items-center gap-1.5 truncate text-muted-foreground',
+            mobileTouch ? 'text-[12px] leading-[16px]' : 'mac-subhead',
+          )}
+        >
           <span className={cn('size-1.5 shrink-0 rounded-full', STATUS_DOT_CLASS[building.status])} aria-hidden />
           {!hideStatusText && (
             <span className={cn('shrink-0 font-medium', !building.dataIssue && STATUS_TEXT_CLASS[building.status])}>
@@ -104,7 +124,8 @@ const BuildingRow = memo(function BuildingRow({
         aria-pressed={isFavorite}
         onClick={() => onToggleFavorite(building.code)}
         className={cn(
-          'relative z-10 inline-flex size-9 shrink-0 items-center justify-center rounded-full transition-[colors,opacity] hover:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:size-8',
+          'relative z-10 inline-flex shrink-0 items-center justify-center rounded-full transition-[colors,opacity] hover:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+          mobileTouch ? 'size-10' : 'size-9 sm:size-8',
           isFavorite
             ? 'text-status-opening-soon'
             : 'text-muted-foreground/45 hover:text-muted-foreground [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100'
@@ -333,7 +354,7 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
     <div
       ref={scrollContainerRef}
       onScroll={syncScrolled}
-      className={cn('rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-2 sm:px-2.5 sm:pb-4', isLandscapeSidePanel && '!px-2 !pt-1')}
+      className={cn('rooms-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-2 sm:px-2.5 sm:pb-4', hasSidePanel ? 'px-2' : 'px-3', isLandscapeSidePanel && '!px-2 !pt-1')}
     >
       <div ref={scrollContentRef}>
       {libcalStatus === 'error' && (
@@ -510,6 +531,7 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
                     key={`fav-${building.code}`}
                     building={building}
                     isFavorite
+                    mobileTouch={!hasSidePanel}
                     roomCountLabel={countLabel(building)}
                     onOpen={openBuilding}
                     onToggleFavorite={onToggleFavorite}
@@ -523,6 +545,7 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
               <BuildingRow
                 key={building.code}
                 building={building}
+                mobileTouch={!hasSidePanel}
                 isFavorite={favoriteSet.has(buildingFavKey(building.code))}
                 roomCountLabel={countLabel(building)}
                 onOpen={openBuilding}
@@ -536,7 +559,10 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
                 type="button"
                 onClick={() => setClosedExpandedOverride(!closedExpanded)}
                 aria-expanded={closedExpanded}
-                className="mac-section-header flex w-full items-center justify-between rounded-[10px] px-2 py-1.5 text-muted-foreground/85 transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
+                className={cn(
+                  'mac-section-header flex w-full items-center justify-between rounded-[10px] px-2 text-muted-foreground/85 transition-colors hover:bg-foreground/[0.04] hover:text-foreground',
+                  !hasSidePanel ? 'min-h-[42px] py-2.5' : 'py-1.5',
+                )}
               >
                 <span className="tabular-nums">Unavailable · {closedOtherBuildings.length}</span>
                 <ChevronDown className={cn('size-3.5 transition-transform duration-200', closedExpanded && 'rotate-180')} strokeWidth={1.8} aria-hidden />
@@ -557,6 +583,7 @@ export function BuildingList({ onScrolledChange }: { onScrolledChange?: (scrolle
                           key={building.code}
                           building={building}
                           compact
+                          mobileTouch={!hasSidePanel}
                           isFavorite={favoriteSet.has(buildingFavKey(building.code))}
                           roomCountLabel={countLabel(building)}
                           onOpen={openBuilding}

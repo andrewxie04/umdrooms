@@ -68,7 +68,7 @@ export function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
     <div className={cn(
       'apple-hairline relative z-10 shrink-0 space-y-2 border-b px-3 pb-2.5 pt-2 transition-[border-color,box-shadow] duration-200 sm:px-3.5',
       scrolled && 'border-black/[0.13] shadow-[0_6px_16px_-8px_rgba(0,0,0,0.12)] dark:border-white/[0.16] dark:shadow-[0_8px_18px_-8px_rgba(0,0,0,0.45)]',
-      !hasSidePanel && '!space-y-2 !pb-2 !pt-1.5',
+      !hasSidePanel && '!space-y-2 !px-4 !pb-2.5 !pt-1.5',
       isLandscapeSidePanel && '!space-y-1.5 !px-3 !pb-2 !pt-1.5',
     )}>
       <div className="flex items-center gap-1.5">
@@ -80,7 +80,7 @@ export function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
           }}
           aria-label="Availability view mode"
           spacing={1}
-          className="apple-recessed relative min-w-0 flex-1 rounded-full p-[2px]"
+          className={cn('apple-recessed relative min-w-0 flex-1 rounded-full', compactPointerControls ? 'p-[2px]' : 'p-[3px]')}
         >
           {MODE_OPTIONS.map((option) => {
             const active = viewMode === option.value;
@@ -89,8 +89,10 @@ export function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
                 key={option.value}
                 value={option.value}
                 className={cn(
-                  'relative z-10 flex-1 whitespace-nowrap rounded-full border-0 !bg-transparent text-[12px] leading-[15px] shadow-none transition-colors hover:!bg-transparent data-[state=on]:!bg-transparent data-[state=on]:!shadow-none',
-                  compactPointerControls ? 'h-6' : 'h-8',
+                  'relative z-10 flex-1 whitespace-nowrap rounded-full border-0 !bg-transparent shadow-none transition-colors hover:!bg-transparent data-[state=on]:!bg-transparent data-[state=on]:!shadow-none',
+                  compactPointerControls
+                    ? 'h-6 text-[12px] leading-[15px]'
+                    : 'h-[30px] text-[13px] leading-[16px]',
                   active ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground hover:text-foreground'
                 )}
               >
@@ -124,7 +126,7 @@ export function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
                 : 'apple-recessed border-transparent text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground',
             )}
           >
-            <SlidersHorizontal className="size-3.5" strokeWidth={1.65} aria-hidden />
+            <SlidersHorizontal className={cn(compactPointerControls ? 'size-3.5' : 'size-4')} strokeWidth={1.65} aria-hidden />
             {hasActiveFilters && !filtersOpen && (
               <span aria-hidden className="absolute right-1 top-1 size-1.5 rounded-full bg-primary" />
             )}
@@ -155,7 +157,10 @@ export function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
                     type="button"
                     onClick={() => setMinDuration(0)}
                     aria-label={`Clear ${minDurationMin / 60}h+ minimum duration filter`}
-                    className="inline-flex h-6 items-center gap-1 rounded-full border border-primary/35 bg-primary/[0.11] px-2.5 text-[11px] font-semibold tabular-nums text-primary transition-colors hover:bg-primary/[0.18]"
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full border border-primary/35 bg-primary/[0.11] font-semibold tabular-nums text-primary transition-colors hover:bg-primary/[0.18]',
+                      compactPointerControls ? 'h-6 px-2.5 text-[11px]' : 'h-8 px-3 text-[12px]',
+                    )}
                   >
                     {minDurationMin / 60}h+ free
                     <X className="size-3 opacity-80" strokeWidth={2.0} aria-hidden />
@@ -172,7 +177,10 @@ export function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
                     type="button"
                     onClick={() => setMinCapacity(0)}
                     aria-label={`Clear ${minCapacity}+ minimum seats filter`}
-                    className="inline-flex h-6 items-center gap-1 rounded-full border border-primary/35 bg-primary/[0.11] px-2.5 text-[11px] font-semibold tabular-nums text-primary transition-colors hover:bg-primary/[0.18]"
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full border border-primary/35 bg-primary/[0.11] font-semibold tabular-nums text-primary transition-colors hover:bg-primary/[0.18]',
+                      compactPointerControls ? 'h-6 px-2.5 text-[11px]' : 'h-8 px-3 text-[12px]',
+                    )}
                   >
                     {minCapacity}+ seats
                     <X className="size-3 opacity-80" strokeWidth={2.0} aria-hidden />
@@ -263,8 +271,8 @@ export function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
                     onClick={() => setMinDuration(option.value)}
                     aria-pressed={active}
                     className={cn(
-                      'rounded-full border px-2.5 text-[11px] font-semibold tabular-nums transition-colors',
-                      compactPointerControls ? 'h-7' : 'min-h-9',
+                      'rounded-full border font-semibold tabular-nums transition-colors',
+                      compactPointerControls ? 'h-7 px-2.5 text-[11px]' : 'min-h-9 px-3.5 text-[12.5px]',
                       active
                         ? 'border-primary/40 bg-primary/[0.13] text-primary dark:bg-primary/[0.22]'
                         : 'apple-recessed border-transparent text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground'
@@ -286,8 +294,8 @@ export function ModeTabs({ scrolled = false }: { scrolled?: boolean }) {
                     onClick={() => setMinCapacity(option.value)}
                     aria-pressed={active}
                     className={cn(
-                      'rounded-full border px-2.5 text-[11px] font-semibold tabular-nums transition-colors',
-                      compactPointerControls ? 'h-7' : 'min-h-9',
+                      'rounded-full border font-semibold tabular-nums transition-colors',
+                      compactPointerControls ? 'h-7 px-2.5 text-[11px]' : 'min-h-9 px-3.5 text-[12.5px]',
                       active
                         ? 'border-primary/40 bg-primary/[0.13] text-primary dark:bg-primary/[0.22]'
                         : 'apple-recessed border-transparent text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground'
