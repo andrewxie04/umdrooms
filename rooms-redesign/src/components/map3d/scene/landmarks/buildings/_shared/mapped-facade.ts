@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createColoredBox } from '../../../geom-utils';
 import type { LandmarkBuildContext } from '../../types';
 
 type FractionPoint = readonly [number, number];
@@ -53,14 +54,23 @@ export function mappedEdge(
 
 /** A shallow pane or mullion with its back embedded just inside the wall. */
 export function facadeBoxOnEdge(
-  parts: THREE.BufferGeometry[], ctx: LandmarkBuildContext, edge: MappedEdge,
+  parts: THREE.BufferGeometry[], _ctx: LandmarkBuildContext, edge: MappedEdge,
   from: number, to: number, bottom: number, top: number,
   depth: number, outset: number, color: THREE.Color,
 ): void {
-  const geometry = new THREE.BoxGeometry(edge.length * (to - from), top - bottom, depth);
-  geometry.rotateY(Math.atan2(edge.tangent.y, edge.tangent.x));
-  const center = edge.start.clone().addScaledVector(edge.tangent, edge.length * (from + to) / 2)
-    .addScaledVector(edge.outward, outset);
-  geometry.translate(center.x, (bottom + top) / 2, -center.y);
-  parts.push(ctx.helpers.withColor(geometry, color));
+  const along = edge.length * (from + to) / 2;
+  const cx = edge.start.x + edge.tangent.x * along + edge.outward.x * outset;
+  const cy = edge.start.y + edge.tangent.y * along + edge.outward.y * outset;
+  parts.push(
+    createColoredBox(
+      edge.length * (to - from),
+      top - bottom,
+      depth,
+      cx,
+      (bottom + top) / 2,
+      -cy,
+      color,
+      Math.atan2(edge.tangent.y, edge.tangent.x),
+    ),
+  );
 }

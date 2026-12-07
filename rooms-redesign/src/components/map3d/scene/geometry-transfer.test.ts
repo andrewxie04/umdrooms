@@ -4,7 +4,11 @@ import type { CampusGeometries } from './geometry';
 import { buildingMaxHeight, buildingSolidGeometry } from './geometry';
 import { extrudeBuildingSolid } from './building-solid';
 import { createProjection } from './projection';
-import { packCampusGeometries, unpackCampusGeometries } from './geometry-transfer';
+import {
+  packCampusGeometries,
+  quantizeCampusGeometries,
+  unpackCampusGeometries,
+} from './geometry-transfer';
 
 describe('campus geometry transfer', () => {
   it('round-trips attributes, indices, geometry arrays and plain values', () => {
@@ -63,5 +67,41 @@ describe('campus geometry transfer', () => {
     );
     viaGeometry.dispose();
     viaSolid.dispose();
+  });
+
+  it('quantizes static normal/color attributes cleanly while preserving season-mutated colors', () => {
+    const box = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
+    const count = box.getAttribute('position').count;
+    box.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3).fill(0.5), 3));
+    const trees = box.clone();
+    const areas = box.clone();
+
+    const geoms = {
+      buildings: box,
+      trees,
+      areas,
+      lampFlickerHeads: [box.clone()],
+      lampFlickerLate: [false],
+      buildingMaxHeights: {},
+    } as unknown as CampusGeometries;
+
+    quantizeCampusGeometries(geoms);
+    const { packed, transfer } = packCampusGeometries(geoms);
+    expect(transfer.length).toBeGreaterThan(0);
+    const out = unpackCampusGeometries(structuredClone(packed));
+
+    const bNorm = out.buildings.getAttribute('normal');
+    const bCol = out.buildings.getAttribute('color');
+    expect(bNorm.normalized).toBe(true);
+    expect(bNorm.array).toBeInstanceOf(Int16Array);
+    expect(bCol.normalized).toBe(true);
+    expect(bCol.array).toBeInstanceOf(Uint16Array);
+    expect(Math.abs(bCol.getX(0) - 0.5)).toBeLessThan(1e-4);
+
+    // trees and areas keep Float32Array color for seasons.ts, while normals quantize.
+    expect(out.trees.getAttribute('normal').array).toBeInstanceOf(Int16Array);
+    expect(out.trees.getAttribute('color').array).toBeInstanceOf(Float32Array);
+    expect(out.areas.getAttribute('color').array).toBeInstanceOf(Float32Array);
+    expect(out.lampFlickerHeads[0].getAttribute('color').array).toBeInstanceOf(Uint16Array);
   });
 });

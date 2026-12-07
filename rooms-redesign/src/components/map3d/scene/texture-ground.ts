@@ -201,7 +201,8 @@ export function addWorldBuildingUV(geometry: THREE.BufferGeometry): void {
   const uv = new Float32Array(count * 2);
   if (
     ('isInterleavedBufferAttribute' in position && position.isInterleavedBufferAttribute) ||
-    ('isInterleavedBufferAttribute' in normal && normal.isInterleavedBufferAttribute)
+    ('isInterleavedBufferAttribute' in normal && normal.isInterleavedBufferAttribute) ||
+    normal.normalized
   ) {
     for (let i = 0; i < count; i++) {
       const nx = normal.getX(i);

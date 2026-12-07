@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createColoredBox } from '../../../geom-utils';
 import type { LandmarkBuildContext } from '../../types';
 import { addFootprint } from './science-parts';
 
@@ -15,10 +16,18 @@ function faceBox(
   center: THREE.Vector2, tangent: THREE.Vector2, outward: THREE.Vector2,
   width: number, bottom: number, top: number, depth: number, offset: number, color: number,
 ): void {
-  const geom = new THREE.BoxGeometry(width, top - bottom, depth);
-  geom.rotateY(Math.atan2(tangent.y, tangent.x));
-  geom.translate(center.x + outward.x * offset, (bottom + top) / 2, -(center.y + outward.y * offset));
-  parts.push(ctx.helpers.withColor(geom, ctx.helpers.withGlow(color, ctx.spec.nightGlow)));
+  parts.push(
+    createColoredBox(
+      width,
+      top - bottom,
+      depth,
+      center.x + outward.x * offset,
+      (bottom + top) / 2,
+      -(center.y + outward.y * offset),
+      ctx.helpers.withGlow(color, ctx.spec.nightGlow),
+      Math.atan2(tangent.y, tangent.x),
+    ),
+  );
 }
 
 function entranceEdge(ctx: LandmarkBuildContext, direction: [number, number]) {
@@ -114,9 +123,9 @@ export function buildCambridgeCommunityHall(
   // The taller halls have a low rooftop plant room visible above the dark
   // roof plane. Keep it centered so it stays within the mapped narrow slab.
   if (isTower) {
-    const unit = new THREE.BoxGeometry(4.4, 0.42, 2.8);
-    unit.translate(ctx.cx, height + 0.29, -ctx.cy);
-    parts.push(helpers.withColor(unit, helpers.withGlow(0x8e9693, ctx.spec.nightGlow)));
+    parts.push(
+      createColoredBox(4.4, 0.42, 2.8, ctx.cx, height + 0.29, -ctx.cy, helpers.withGlow(0x8e9693, ctx.spec.nightGlow)),
+    );
   }
   return parts;
 }

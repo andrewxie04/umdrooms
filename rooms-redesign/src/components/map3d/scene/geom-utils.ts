@@ -86,16 +86,158 @@ export function withColor(geom: THREE.BufferGeometry, color: THREE.Color): THREE
   return g;
 }
 
+let unitBoxCache: { pos: Float32Array; norm: Float32Array; verts: number } | null = null;
+
+function getUnitBoxTemplate(): { pos: Float32Array; norm: Float32Array; verts: number } {
+  if (!unitBoxCache) {
+    const raw = new THREE.BoxGeometry(1, 1, 1);
+    const nonIdx = raw.toNonIndexed();
+    raw.dispose();
+    unitBoxCache = {
+      pos: new Float32Array(nonIdx.getAttribute('position').array as Float32Array),
+      norm: new Float32Array(nonIdx.getAttribute('normal').array as Float32Array),
+      verts: nonIdx.getAttribute('position').count,
+    };
+    nonIdx.dispose();
+  }
+  return unitBoxCache;
+}
+
+/**
+ * Stamps one standalone non-indexed, UV-free, vertex-colored box directly
+ * from a cached unit box without allocating a BoxGeometry or running toNonIndexed.
+ */
+export function createColoredBox(
+  width: number,
+  height: number,
+  depth: number,
+  cx: number,
+  cy: number,
+  cz: number,
+  color: THREE.Color,
+  rotY = 0,
+): THREE.BufferGeometry {
+  const tpl = getUnitBoxTemplate();
+  const verts = tpl.verts;
+  const srcPos = tpl.pos;
+  const srcNorm = tpl.norm;
+  const positions = new Float32Array(verts * 3);
+  const normals = new Float32Array(verts * 3);
+  const colors = new Float32Array(verts * 3);
+  const { r, g: gr, b } = color;
+
+  if (rotY === 0) {
+    normals.set(srcNorm);
+    for (let i = 0; i < positions.length; i += 3) {
+      positions[i] = srcPos[i] * width + cx;
+      positions[i + 1] = srcPos[i + 1] * height + cy;
+      positions[i + 2] = srcPos[i + 2] * depth + cz;
+      colors[i] = r;
+      colors[i + 1] = gr;
+      colors[i + 2] = b;
+    }
+  } else {
+    const cosA = Math.cos(rotY);
+    const sinA = Math.sin(rotY);
+    for (let i = 0; i < positions.length; i += 3) {
+      const sx = srcPos[i] * width;
+      const sy = srcPos[i + 1] * height;
+      const sz = srcPos[i + 2] * depth;
+      const nx = srcNorm[i];
+      const ny = srcNorm[i + 1];
+      const nz = srcNorm[i + 2];
+      positions[i] = sx * cosA + sz * sinA + cx;
+      positions[i + 1] = sy + cy;
+      positions[i + 2] = -sx * sinA + sz * cosA + cz;
+      normals[i] = nx * cosA + nz * sinA;
+      normals[i + 1] = ny;
+      normals[i + 2] = -nx * sinA + nz * cosA;
+      colors[i] = r;
+      colors[i + 1] = gr;
+      colors[i + 2] = b;
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geom.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geom;
+}
+
 export function mergeAll(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   if (parts.length === 0) return new THREE.BufferGeometry();
   if (parts.length === 1) return parts[0];
-  const merged = mergeGeometries(parts, false) ?? new THREE.BufferGeometry();
-  for (let i = 0; i < parts.length; i++) parts[i].dispose();
+
+  const nonEmpty: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const g = parts[i];
+    const pos = g.getAttribute('position');
+    if (pos && pos.count > 0) nonEmpty.push(g);
+    else g.dispose();
+  }
+  if (nonEmpty.length === 0) return new THREE.BufferGeometry();
+  if (nonEmpty.length === 1) return nonEmpty[0];
+
+  const first = nonEmpty[0];
+  const keys = Object.keys(first.attributes);
+  let canFastMerge = !first.index && keys.length > 0;
+  let totalVerts = 0;
+  if (canFastMerge) {
+    for (let i = 0; i < nonEmpty.length && canFastMerge; i++) {
+      const g = nonEmpty[i];
+      if (g.index || Object.keys(g.attributes).length !== keys.length) {
+        canFastMerge = false;
+        break;
+      }
+      totalVerts += g.getAttribute('position').count;
+      for (let k = 0; k < keys.length; k++) {
+        const key = keys[k];
+        const ref = first.attributes[key];
+        const attr = g.attributes[key];
+        if (
+          !(attr instanceof THREE.BufferAttribute) ||
+          !(attr.array instanceof Float32Array) ||
+          attr.itemSize !== ref.itemSize ||
+          attr.normalized !== ref.normalized
+        ) {
+          canFastMerge = false;
+          break;
+        }
+      }
+    }
+  }
+
+  if (canFastMerge) {
+    const merged = new THREE.BufferGeometry();
+    for (let k = 0; k < keys.length; k++) {
+      const key = keys[k];
+      const itemSize = first.attributes[key].itemSize;
+      const normalized = first.attributes[key].normalized;
+      const dst = new Float32Array(totalVerts * itemSize);
+      let floatOffset = 0;
+      for (let i = 0; i < nonEmpty.length; i++) {
+        const src = nonEmpty[i].attributes[key].array as Float32Array;
+        dst.set(src, floatOffset);
+        floatOffset += src.length;
+      }
+      merged.setAttribute(key, new THREE.BufferAttribute(dst, itemSize, normalized));
+    }
+    for (let i = 0; i < nonEmpty.length; i++) nonEmpty[i].dispose();
+    return merged;
+  }
+
+  const merged = mergeGeometries(nonEmpty, false) ?? new THREE.BufferGeometry();
+  for (let i = 0; i < nonEmpty.length; i++) nonEmpty[i].dispose();
   return merged;
 }
 
 /** Shape-space footprint ring -> extruded solid, y-up world orientation. */
-export function extrudeFootprint(pts: THREE.Vector2[], depth: number): THREE.BufferGeometry {
+export function extrudeFootprint(
+  pts: THREE.Vector2[],
+  depth: number,
+  includeBottom = false,
+): THREE.BufferGeometry {
   const n = pts.length;
   if (n < 3) return new THREE.BufferGeometry();
   const sign = signedArea(pts) >= 0 ? 1 : -1;
@@ -106,25 +248,27 @@ export function extrudeFootprint(pts: THREE.Vector2[], depth: number): THREE.Buf
     const b = pts[(i + 1) % n];
     if (Math.hypot(b.x - a.x, b.y - a.y) >= 1e-6) validEdges++;
   }
-  const totalVerts = faces.length * 6 + validEdges * 6;
+  const capMultiplier = includeBottom ? 6 : 3;
+  const totalVerts = faces.length * capMultiplier + validEdges * 6;
   if (totalVerts === 0) return new THREE.BufferGeometry();
 
   const positions = new Float32Array(totalVerts * 3);
   const normals = new Float32Array(totalVerts * 3);
   let o = 0;
 
-  // Bottom cap (y = 0, normal -Y) & top cap (y = depth, normal +Y).
+  // Bottom cap (optional, y = 0, normal -Y) & top cap (y = depth, normal +Y).
   for (let f = 0; f < faces.length; f++) {
     const [ia, ib, ic] = faces[f];
     const a = pts[ia];
     const b = pts[ib];
     const c = pts[ic];
-    // Bottom (a, c, b)
-    positions[o] = a.x; positions[o + 1] = 0; positions[o + 2] = -a.y;
-    positions[o + 3] = c.x; positions[o + 4] = 0; positions[o + 5] = -c.y;
-    positions[o + 6] = b.x; positions[o + 7] = 0; positions[o + 8] = -b.y;
-    normals[o + 1] = -1; normals[o + 4] = -1; normals[o + 7] = -1;
-    o += 9;
+    if (includeBottom) {
+      positions[o] = a.x; positions[o + 1] = 0; positions[o + 2] = -a.y;
+      positions[o + 3] = c.x; positions[o + 4] = 0; positions[o + 5] = -c.y;
+      positions[o + 6] = b.x; positions[o + 7] = 0; positions[o + 8] = -b.y;
+      normals[o + 1] = -1; normals[o + 4] = -1; normals[o + 7] = -1;
+      o += 9;
+    }
     // Top (a, b, c)
     positions[o] = a.x; positions[o + 1] = depth; positions[o + 2] = -a.y;
     positions[o + 3] = b.x; positions[o + 4] = depth; positions[o + 5] = -b.y;

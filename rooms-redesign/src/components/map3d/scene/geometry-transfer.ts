@@ -68,6 +68,69 @@ export function packCampusGeometries(geoms: CampusGeometries): { packed: PackedC
   return packGeometryRecord(geoms);
 }
 
+/**
+ * Compresses static normal (Int16 normalized) and color (Uint16 normalized)
+ * attributes by 50% in GPU VRAM with 16-bit linear precision. Always run AFTER
+ * UV generation and keep Float32Array colors on season-mutated meshes.
+ */
+export function quantizeGeometry(geometry: THREE.BufferGeometry, opts: { color: boolean }): void {
+  const normAttr = geometry.getAttribute('normal');
+  if (
+    normAttr instanceof THREE.BufferAttribute &&
+    !normAttr.normalized &&
+    normAttr.array instanceof Float32Array
+  ) {
+    const src = normAttr.array;
+    const dst = new Int16Array(src.length);
+    for (let i = 0; i < src.length; i++) {
+      const clamped = Math.max(-1, Math.min(1, src[i]));
+      dst[i] = Math.round(clamped * 32767);
+    }
+    geometry.setAttribute('normal', new THREE.BufferAttribute(dst, normAttr.itemSize, true));
+  }
+
+  if (!opts.color) return;
+  const colAttr = geometry.getAttribute('color');
+  if (
+    colAttr instanceof THREE.BufferAttribute &&
+    !colAttr.normalized &&
+    colAttr.array instanceof Float32Array
+  ) {
+    const src = colAttr.array;
+    for (let i = 0; i < src.length; i++) {
+      const v = src[i];
+      if (!Number.isFinite(v) || v < -1e-4 || v > 1 + 1e-4) return;
+    }
+    const dst = new Uint16Array(src.length);
+    for (let i = 0; i < src.length; i++) {
+      const clamped = Math.max(0, Math.min(1, src[i]));
+      dst[i] = Math.round(clamped * 65535);
+    }
+    geometry.setAttribute('color', new THREE.BufferAttribute(dst, colAttr.itemSize, true));
+  }
+}
+
+export function quantizeCampusGeometries(geoms: CampusGeometries): void {
+  for (const [key, value] of Object.entries(geoms)) {
+    const quantizeColor = key !== 'trees' && key !== 'areas';
+    if (value instanceof THREE.BufferGeometry) {
+      quantizeGeometry(value, { color: quantizeColor });
+    } else if (Array.isArray(value)) {
+      for (const item of value) {
+        if (item instanceof THREE.BufferGeometry) quantizeGeometry(item, { color: quantizeColor });
+      }
+    }
+  }
+}
+
+export function quantizeSurroundingsGeometries(geoms: Record<string, THREE.BufferGeometry>): void {
+  for (const [key, value] of Object.entries(geoms)) {
+    if (value instanceof THREE.BufferGeometry) {
+      quantizeGeometry(value, { color: key !== 'trees' && key !== 'areas' });
+    }
+  }
+}
+
 export function unpackCampusGeometries(packed: PackedCampusGeometries): CampusGeometries {
   return unpackGeometryRecord(packed);
 }
@@ -90,6 +153,7 @@ export function startGeometryWorker(): Worker | null {
 async function runWorkerTask<T extends object>(
   message: unknown,
   worker: Worker | null,
+  transfer?: Transferable[],
 ): Promise<T | null> {
   if (!worker) return null;
   try {
@@ -99,7 +163,7 @@ async function runWorkerTask<T extends object>(
         else reject(new Error(event.data.error));
       };
       worker.onerror = (event) => reject(new Error(event.message || 'Geometry worker failed'));
-      worker.postMessage(message);
+      worker.postMessage(message, transfer ?? []);
     });
     return unpackGeometryRecord(packed);
   } finally {
@@ -113,10 +177,22 @@ export async function buildSceneGeometriesOffThread(
   data: CampusData,
   proj: Projection,
   worker: Worker | null = startGeometryWorker(),
+  rawBuffers?: { campus?: ArrayBuffer | null; trees?: ArrayBuffer | null },
 ): Promise<CampusGeometries> {
   try {
-    const offThread = await runWorkerTask<CampusGeometries>({ kind: 'campus', data }, worker);
-    if (offThread) return offThread;
+    if (rawBuffers?.campus) {
+      const transfer: Transferable[] = [rawBuffers.campus];
+      if (rawBuffers.trees) transfer.push(rawBuffers.trees);
+      const offThread = await runWorkerTask<CampusGeometries>(
+        { kind: 'campus-raw', campusBuf: rawBuffers.campus, treesBuf: rawBuffers.trees ?? null },
+        worker,
+        transfer,
+      );
+      if (offThread) return offThread;
+    } else {
+      const offThread = await runWorkerTask<CampusGeometries>({ kind: 'campus', data }, worker);
+      if (offThread) return offThread;
+    }
   } catch (error) {
     console.warn('Building campus geometry on the main thread:', error);
   }

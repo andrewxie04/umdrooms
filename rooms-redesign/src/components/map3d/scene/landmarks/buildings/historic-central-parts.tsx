@@ -2,6 +2,7 @@
 // All coordinates are in the landmark shape's east/north metre space. The
 // source geometry is native Three.js and every part passes through withColor.
 import * as THREE from 'three';
+import { createColoredBox } from '../../geom-utils';
 import type { LandmarkBuildContext } from '../types';
 
 export type Parts = THREE.BufferGeometry[];
@@ -25,9 +26,18 @@ export function boundsRect(ctx: LandmarkBuildContext, f: BoxFractions): THREE.Ve
 export function box(ctx: LandmarkBuildContext, parts: Parts,
   x0: number, x1: number, n0: number, n1: number,
   y0: number, y1: number, shade: THREE.Color): void {
-  const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, n1 - n0);
-  g.translate((x0 + x1) / 2, (y0 + y1) / 2, -(n0 + n1) / 2);
-  parts.push(ctx.helpers.withColor(g, shade));
+  void ctx;
+  parts.push(
+    createColoredBox(
+      x1 - x0,
+      y1 - y0,
+      n1 - n0,
+      (x0 + x1) / 2,
+      (y0 + y1) / 2,
+      -(n0 + n1) / 2,
+      shade,
+    ),
+  );
 }
 
 export function fractionBox(ctx: LandmarkBuildContext, parts: Parts, f: BoxFractions,
@@ -102,17 +112,6 @@ export function facadePointAt(ctx: LandmarkBuildContext, side: Side, along: numb
   return outermost;
 }
 
-const unitBoxTpl = (() => {
-  const raw = new THREE.BoxGeometry(1, 1, 1);
-  const nonIdx = raw.toNonIndexed();
-  raw.dispose();
-  return {
-    pos: new Float32Array(nonIdx.getAttribute('position').array as Float32Array),
-    norm: new Float32Array(nonIdx.getAttribute('normal').array as Float32Array),
-    verts: nonIdx.getAttribute('position').count,
-  };
-})();
-
 export function stripWindows(ctx: LandmarkBuildContext, parts: Parts,
   side: Side, along: [number, number], floors: number[], count: number,
   trim: THREE.Color, glass: THREE.Color): void {
@@ -121,9 +120,6 @@ export function stripWindows(ctx: LandmarkBuildContext, parts: Parts,
   const total = horizontal ? b.maxX - b.minX : b.maxY - b.minY;
   const start = horizontal ? b.minX : b.minY;
   const half = Math.min(1.03, total * (along[1] - along[0]) / count * 0.29);
-  const boxVerts = unitBoxTpl.verts;
-  const boxPos = unitBoxTpl.pos;
-  const boxNorm = unitBoxTpl.norm;
 
   for (let i = 0; i < count; i++) {
     const t = along[0] + (along[1] - along[0]) * (i + 0.5) / count;
@@ -132,40 +128,20 @@ export function stripWindows(ctx: LandmarkBuildContext, parts: Parts,
     const edge = facadePointAt(ctx, side, c, half + 0.24);
     if (!edge) continue;
     const angle = Math.atan2(edge.tn, edge.tx);
-    const cosA = Math.cos(angle);
-    const sinA = Math.sin(angle);
     const panel = (y0: number, y1: number, width: number,
       offset: number, shade: THREE.Color) => {
-      const h = y1 - y0;
-      const ym = (y0 + y1) / 2;
-      const tx = edge.x + edge.outX * offset;
-      const tz = -(edge.north + edge.outN * offset);
-      const positions = new Float32Array(boxVerts * 3);
-      const normals = new Float32Array(boxVerts * 3);
-      const colors = new Float32Array(boxVerts * 3);
-      for (let v = 0; v < boxVerts; v++) {
-        const s = v * 3;
-        const sx = boxPos[s] * width;
-        const sy = boxPos[s + 1] * h;
-        const sz = boxPos[s + 2] * 0.10;
-        const nx = boxNorm[s];
-        const ny = boxNorm[s + 1];
-        const nz = boxNorm[s + 2];
-        positions[s] = sx * cosA + sz * sinA + tx;
-        positions[s + 1] = sy + ym;
-        positions[s + 2] = -sx * sinA + sz * cosA + tz;
-        normals[s] = nx * cosA + nz * sinA;
-        normals[s + 1] = ny;
-        normals[s + 2] = -nx * sinA + nz * cosA;
-        colors[s] = shade.r;
-        colors[s + 1] = shade.g;
-        colors[s + 2] = shade.b;
-      }
-      const geom = new THREE.BufferGeometry();
-      geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      geom.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-      geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      parts.push(geom);
+      parts.push(
+        createColoredBox(
+          width,
+          y1 - y0,
+          0.10,
+          edge.x + edge.outX * offset,
+          (y0 + y1) / 2,
+          -(edge.north + edge.outN * offset),
+          shade,
+          angle,
+        ),
+      );
     };
     for (const y of floors) {
       panel(y - 0.12, y + 2.25, 2 * (half + 0.13), 0.12, trim);

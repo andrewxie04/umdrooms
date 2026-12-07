@@ -16,9 +16,13 @@ import * as THREE from 'three';
 import { MapControls } from './controls';
 import { campusFrameInterval, campusPixelRatio, deferAmbientFrame } from './render-budget';
 import type { CameraPose } from './controls';
-import { buildSceneGeometriesOffThread, startGeometryWorker } from './geometry-transfer';
+import {
+  buildSceneGeometriesOffThread,
+  quantizeCampusGeometries,
+  startGeometryWorker,
+} from './geometry-transfer';
 import { extrudeBuildingSolid, HIGHLIGHT_MARGIN, HIGHLIGHT_OUTSET } from './building-solid';
-import { loadCampusData, loadCampusTrees } from './campus-data-cache';
+import { consumePendingCampusBuffers, loadCampusData, loadCampusTrees } from './campus-data-cache';
 import { RESIDENCE_HALLS } from '@/lib/residenceHalls';
 import { extrudeFootprint, mergeAll, outsetRing, ringToShapePoints } from './geom-utils';
 import { buildDrivingCarGeometry } from './cars';
@@ -177,6 +181,7 @@ export async function createCampusScene(
   // The separate snapshot comes from UMD's campus plant inventory. If it is
   // unavailable, the handful of OSM points in campus-data remain usable.
   const loadedTrees = await treesPromise;
+  const rawBuffers = consumePendingCampusBuffers();
   const data: CampusData = loadedTrees ? { ...rawData, trees: loadedTrees } : rawData;
   const proj = createProjection(data);
 
@@ -210,7 +215,7 @@ export async function createCampusScene(
 
   // Dispatch worker geometry build before main-thread textures/routes/fountain
   // so both run in parallel instead of idling the main thread on await.
-  const geomsPromise = buildSceneGeometriesOffThread(data, proj, geometryWorker);
+  const geomsPromise = buildSceneGeometriesOffThread(data, proj, geometryWorker, rawBuffers);
 
   // Room metadata points can sit tens of meters away from the visible model.
   // Use the largest mapped footprint for each code as the marker/fly target.
@@ -257,6 +262,7 @@ export async function createCampusScene(
   if (!geoms.roads.getAttribute('uv')) addWorldSurfaceUV(geoms.roads);
   if (!geoms.areas.getAttribute('uv')) addWorldSurfaceUV(geoms.areas);
   if (!geoms.water.getAttribute('uv')) setWaterUVs(geoms.water);
+  if (!geoms.buildings.getAttribute('normal')?.normalized) quantizeCampusGeometries(geoms);
 
   // Lightweight 2D AABB broad-phase + lazy extruded pick meshes keep startup
   // and hover picking cheap without importing landmark builders on the main thread.

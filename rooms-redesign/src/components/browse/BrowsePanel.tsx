@@ -7,7 +7,7 @@
 // search / tabs / filter chrome would otherwise eat most of the panel height
 // and leave a sliver for the rooms list. Back restores the browse chrome.
 
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { AnimatePresence, m } from 'framer-motion';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { APPLE_SPRING } from '@/lib/motion';
@@ -20,7 +20,20 @@ import { AppHeader } from './AppHeader';
 import { SearchBar } from './SearchBar';
 import { ModeTabs } from './ModeTabs';
 import { BuildingList } from './BuildingList';
-import { BuildingDetail } from './BuildingDetail';
+
+const BuildingDetail = lazy(() =>
+  import('./BuildingDetail').then((mod) => ({ default: mod.BuildingDetail })),
+);
+
+function DetailFallback() {
+  return (
+    <div className="flex min-h-[220px] flex-1 flex-col gap-3 p-4" aria-busy="true" aria-label="Loading building details">
+      <div className="h-3 w-24 animate-pulse rounded-full bg-foreground/[0.08]" />
+      <div className="h-5 w-48 animate-pulse rounded-md bg-foreground/[0.1]" />
+      <div className="mt-1 h-24 w-full animate-pulse rounded-[12px] bg-foreground/[0.06]" />
+    </div>
+  );
+}
 
 export function BrowsePanel() {
   const isLandscapeSidePanel = useMediaQuery(LANDSCAPE_SIDE_QUERY);
@@ -47,7 +60,9 @@ export function BrowsePanel() {
           transition={APPLE_SPRING}
           className="flex min-h-0 flex-1 flex-col"
         >
-          <BuildingDetail />
+          <Suspense fallback={<DetailFallback />}>
+            <BuildingDetail />
+          </Suspense>
         </m.div>
       ) : (
         <m.div
@@ -82,7 +97,13 @@ export function BrowsePanel() {
                 <SearchBar />
               </div>
               <ModeTabs scrolled={listScrolled} />
-              {showDetail ? <BuildingDetail /> : <BuildingList onScrolledChange={setListScrolled} />}
+              {showDetail ? (
+                <Suspense fallback={<DetailFallback />}>
+                  <BuildingDetail />
+                </Suspense>
+              ) : (
+                <BuildingList onScrolledChange={setListScrolled} />
+              )}
             </>
           )}
         </m.div>

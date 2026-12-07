@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createColoredBox } from '../../../geom-utils';
 import type { LandmarkBuildContext } from '../../types';
 import { addFootprint } from './science-parts';
 
@@ -14,10 +15,18 @@ function wallPanel(
   center: THREE.Vector2, tangent: THREE.Vector2, outward: THREE.Vector2,
   width: number, bottom: number, top: number, depth: number, offset: number, color: number,
 ): void {
-  const g = new THREE.BoxGeometry(width, top - bottom, depth);
-  g.rotateY(Math.atan2(tangent.y, tangent.x));
-  g.translate(center.x + outward.x * offset, (bottom + top) / 2, -(center.y + outward.y * offset));
-  parts.push(ctx.helpers.withColor(g, ctx.helpers.withGlow(color, ctx.spec.nightGlow)));
+  parts.push(
+    createColoredBox(
+      width,
+      top - bottom,
+      depth,
+      center.x + outward.x * offset,
+      (bottom + top) / 2,
+      -(center.y + outward.y * offset),
+      ctx.helpers.withGlow(color, ctx.spec.nightGlow),
+      Math.atan2(tangent.y, tangent.x),
+    ),
+  );
 }
 
 /** The three 1960s Denton Community towers share a brick high-rise vocabulary.
@@ -82,8 +91,8 @@ export function buildDentonCommunityHall(ctx: LandmarkBuildContext, style: HallS
 
   // Dark, low roof housings are kept near the center so they remain within
   // each hall's long narrow mapped footprint.
-  const roofUnit = new THREE.BoxGeometry(5.1, 0.65, 3.3);
-  roofUnit.translate(ctx.cx, h + 0.35, -ctx.cy);
-  parts.push(helpers.withColor(roofUnit, helpers.withGlow(0x939893, ctx.spec.nightGlow)));
+  parts.push(
+    createColoredBox(5.1, 0.65, 3.3, ctx.cx, h + 0.35, -ctx.cy, helpers.withGlow(0x939893, ctx.spec.nightGlow)),
+  );
   return parts;
 }

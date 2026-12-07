@@ -1,7 +1,14 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   darkMode: ["class"],
-  content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
+  content: [
+    './index.html',
+    './src/*.{js,ts,jsx,tsx}',
+    './src/{hooks,lib,types}/**/*.{js,ts,jsx,tsx}',
+    './src/components/*.{js,ts,jsx,tsx}',
+    './src/components/{browse,common,features,interior,map3d,shell}/**/*.{js,ts,jsx,tsx}',
+    './src/components/ui/{button,skeleton,toggle-group,toggle,progress,dialog,sonner,variants}.{ts,tsx}',
+  ],
   theme: {
     extend: {
       fontFamily: {

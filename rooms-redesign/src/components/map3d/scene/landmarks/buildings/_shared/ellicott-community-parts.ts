@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createColoredBox } from '../../../geom-utils';
 import type { LandmarkBuildContext } from '../../types';
 import { addFootprint } from './science-parts';
 
@@ -17,10 +18,18 @@ function orientedBox(
   center: THREE.Vector2, tangent: THREE.Vector2, outward: THREE.Vector2,
   width: number, bottom: number, top: number, depth: number, offset: number, color: number,
 ): void {
-  const g = new THREE.BoxGeometry(width, top - bottom, depth);
-  g.rotateY(Math.atan2(tangent.y, tangent.x));
-  g.translate(center.x + outward.x * offset, (bottom + top) / 2, -(center.y + outward.y * offset));
-  parts.push(ctx.helpers.withColor(g, ctx.helpers.withGlow(color, ctx.spec.nightGlow)));
+  parts.push(
+    createColoredBox(
+      width,
+      top - bottom,
+      depth,
+      center.x + outward.x * offset,
+      (bottom + top) / 2,
+      -(center.y + outward.y * offset),
+      ctx.helpers.withGlow(color, ctx.spec.nightGlow),
+      Math.atan2(tangent.y, tangent.x),
+    ),
+  );
 }
 
 /** The Ellicott Community towers: brick upper floors on pale entrances.
@@ -86,8 +95,8 @@ export function buildEllicottCommunityHall(ctx: LandmarkBuildContext, profile: H
     }
   }
 
-  const roofHouse = new THREE.BoxGeometry(5.4, 0.65, 3.1);
-  roofHouse.translate(ctx.cx, h + 0.34, -ctx.cy);
-  parts.push(helpers.withColor(roofHouse, helpers.withGlow(0x9ea39d, ctx.spec.nightGlow)));
+  parts.push(
+    createColoredBox(5.4, 0.65, 3.1, ctx.cx, h + 0.34, -ctx.cy, helpers.withGlow(0x9ea39d, ctx.spec.nightGlow)),
+  );
   return parts;
 }

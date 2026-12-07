@@ -39,9 +39,9 @@ export interface CampusArea {
 export type WaterwayKind = 'stream' | 'river' | 'ditch' | 'canal' | 'drain';
 
 export interface CampusWaterway {
-  id: string;
+  id?: string;
   kind: WaterwayKind;
-  name: string | null;
+  name?: string | null;
   /** Meters; baked widths: river 10 / canal 6 / stream 4 / ditch+drain 2. */
   width: number;
   /** [lng, lat] polyline. */

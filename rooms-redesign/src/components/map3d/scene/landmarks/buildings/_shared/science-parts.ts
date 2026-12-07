@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createColoredBox } from '../../../geom-utils';
 import type { LandmarkBuildContext } from '../../types';
 
 /** Small, y-up primitives for the science and engineering landmark modules. */
@@ -8,9 +9,17 @@ export function addBox(
   bottom: number, top: number, hex: number,
 ): void {
   if (x1 <= x0 || north1 <= north0 || top <= bottom) return;
-  const g = new THREE.BoxGeometry(x1 - x0, top - bottom, north1 - north0);
-  g.translate((x0 + x1) / 2, (bottom + top) / 2, -(north0 + north1) / 2);
-  parts.push(ctx.helpers.withColor(g, ctx.helpers.withGlow(hex, ctx.spec.nightGlow)));
+  parts.push(
+    createColoredBox(
+      x1 - x0,
+      top - bottom,
+      north1 - north0,
+      (x0 + x1) / 2,
+      (bottom + top) / 2,
+      -(north0 + north1) / 2,
+      ctx.helpers.withGlow(hex, ctx.spec.nightGlow),
+    ),
+  );
 }
 
 export function addCylinder(

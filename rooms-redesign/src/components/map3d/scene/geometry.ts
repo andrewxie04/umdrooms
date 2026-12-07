@@ -17,6 +17,7 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   bboxOf,
   centroidOf,
+  createColoredBox,
   extrudeFootprint,
   extrudeWithHoles,
   hash01,
@@ -287,6 +288,15 @@ function roofRectFits(
   return true;
 }
 
+const ROOF_COLOR_ACCESS_BASE = new THREE.Color(0x686f70);
+const ROOF_COLOR_ACCESS_BODY = new THREE.Color(0xc3c1b7);
+const ROOF_COLOR_ACCESS_CAP = new THREE.Color(0x555f63);
+const ROOF_COLOR_SKYLIGHT_BASE = new THREE.Color(0x777f7d);
+const ROOF_COLOR_SKYLIGHT_GLASS = new THREE.Color(0x637f8b);
+const ROOF_COLOR_VENT_BASE = new THREE.Color(0x5e6566);
+const ROOF_COLOR_VENT_BODY = new THREE.Color(0xadb5b2);
+const ROOF_COLOR_VENT_CAP = new THREE.Color(0x566064);
+
 /** The campus aerial has small clusters of low mechanical housings, raised
  * access boxes and skylights on flat roofs. These are actual volumes, never
  * coplanar decals, with deterministic positions for stable rerenders. */
@@ -302,10 +312,8 @@ function rooftopEquipment(
   const garage = /parking garage|garage/.test(b.name.toLowerCase());
   const parts: THREE.BufferGeometry[] = [];
   const placed: { x: number; y: number; w: number; d: number }[] = [];
-  const box = (x: number, y: number, w: number, d: number, bottom: number, top: number, color: number) => {
-    const g = new THREE.BoxGeometry(w, top - bottom, d);
-    g.translate(x, (bottom + top) / 2, -y);
-    parts.push(withColor(g, new THREE.Color(color)));
+  const box = (x: number, y: number, w: number, d: number, bottom: number, top: number, color: THREE.Color) => {
+    parts.push(createColoredBox(w, top - bottom, d, x, (bottom + top) / 2, -y, color));
   };
   const candidates = [
     [cx, cy],
@@ -327,16 +335,16 @@ function rooftopEquipment(
     if (placed.some((p) => Math.abs(p.x - x) < (p.w + w) / 2 + 1.2 && Math.abs(p.y - y) < (p.d + d) / 2 + 1.2)) continue;
     placed.push({ x, y, w, d });
     if (kind === 'access') {
-      box(x, y, w + 0.22, d + 0.22, height + 0.025, height + 0.12, 0x686f70);
-      box(x, y, w, d, height + 0.14, height + 0.75, 0xc3c1b7);
-      box(x, y, w + 0.16, d + 0.16, height + 0.77, height + 0.82, 0x555f63);
+      box(x, y, w + 0.22, d + 0.22, height + 0.025, height + 0.12, ROOF_COLOR_ACCESS_BASE);
+      box(x, y, w, d, height + 0.14, height + 0.75, ROOF_COLOR_ACCESS_BODY);
+      box(x, y, w + 0.16, d + 0.16, height + 0.77, height + 0.82, ROOF_COLOR_ACCESS_CAP);
     } else if (kind === 'skylight') {
-      box(x, y, w + 0.18, d + 0.18, height + 0.025, height + 0.14, 0x777f7d);
-      box(x, y, w, d, height + 0.16, height + 0.22, 0x637f8b);
+      box(x, y, w + 0.18, d + 0.18, height + 0.025, height + 0.14, ROOF_COLOR_SKYLIGHT_BASE);
+      box(x, y, w, d, height + 0.16, height + 0.22, ROOF_COLOR_SKYLIGHT_GLASS);
     } else {
-      box(x, y, w + 0.16, d + 0.16, height + 0.025, height + 0.12, 0x5e6566);
-      box(x, y, w, d, height + 0.14, height + 0.57, 0xadb5b2);
-      box(x, y, w * 0.7, d * 0.68, height + 0.59, height + 0.64, 0x566064);
+      box(x, y, w + 0.16, d + 0.16, height + 0.025, height + 0.12, ROOF_COLOR_VENT_BASE);
+      box(x, y, w, d, height + 0.14, height + 0.57, ROOF_COLOR_VENT_BODY);
+      box(x, y, w * 0.7, d * 0.68, height + 0.59, height + 0.64, ROOF_COLOR_VENT_CAP);
     }
   }
   return parts.length ? mergeAll(parts) : null;
@@ -1907,45 +1915,46 @@ function buildContactShadows(
   proj: Projection,
   shapeCache?: Map<CampusBuilding, THREE.Vector2[]>,
 ): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
+  const triCoords: number[] = [];
   for (const b of data.buildings) {
     if (!b.footprint || b.footprint.length < 3) continue;
     const pts = getBuildingPts(b, proj, shapeCache);
     if (pts.length < 3) continue;
     let cx = 0;
     let cy = 0;
-    for (const p of pts) {
-      cx += p.x;
-      cy += p.y;
+    for (let i = 0; i < pts.length; i++) {
+      cx += pts[i].x;
+      cy += pts[i].y;
     }
     cx /= pts.length;
     cy /= pts.length;
-    const scaled = pts.map(
-      (p) =>
-        new THREE.Vector2(
-          cx + (p.x - cx) * CONTACT_SHADOW_SCALE,
-          cy + (p.y - cy) * CONTACT_SHADOW_SCALE,
-        ),
-    );
-    const shape = new THREE.Shape(scaled);
-    // Courtyards get no ground shadow — shrink each hole by the same 6% so
-    // the blob still spills inward from the courtyard-facing walls.
-    for (const hole of holeShapePoints(b, proj)) {
+    const scaled = scaleAbout(pts, cx, cy, CONTACT_SHADOW_SCALE);
+    const holes = holeShapePoints(b, proj);
+    const scaledHoles: THREE.Vector2[][] = [];
+    for (let hi = 0; hi < holes.length; hi++) {
+      const hole = holes[hi];
       const { cx: hx, cy: hy } = centroidOf(hole);
-      shape.holes.push(
-        new THREE.Path([...scaleAbout(hole, hx, hy, 1 / CONTACT_SHADOW_SCALE)].reverse()),
-      );
+      // Match ShapeGeometry's reversed inner-hole winding convention.
+      scaledHoles.push(scaleAbout(hole, hx, hy, 1 / CONTACT_SHADOW_SCALE).reverse());
     }
-    const geom = new THREE.ShapeGeometry(shape, 1);
-    geom.rotateX(-Math.PI / 2);
-    geom.translate(0, CONTACT_SHADOW_Y, 0);
-    const flat = geom.toNonIndexed();
-    if (flat !== geom) geom.dispose();
-    flat.deleteAttribute('uv');
-    flat.deleteAttribute('normal'); // unlit MeshBasicMaterial needs positions only
-    parts.push(flat);
+    const faces = THREE.ShapeUtils.triangulateShape(scaled, scaledHoles);
+    if (faces.length === 0) continue;
+    const allPts = scaledHoles.length > 0 ? [...scaled, ...scaledHoles.flat()] : scaled;
+    for (let f = 0; f < faces.length; f++) {
+      const [ia, ib, ic] = faces[f];
+      const pa = allPts[ia];
+      const pb = allPts[ib];
+      const pc = allPts[ic];
+      triCoords.push(pa.x, CONTACT_SHADOW_Y, -pa.y);
+      triCoords.push(pb.x, CONTACT_SHADOW_Y, -pb.y);
+      triCoords.push(pc.x, CONTACT_SHADOW_Y, -pc.y);
+    }
   }
-  return mergeAll(parts);
+  const geom = new THREE.BufferGeometry();
+  if (triCoords.length > 0) {
+    geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(triCoords), 3));
+  }
+  return geom;
 }
 
 // ---------------------------------------------------------------------------

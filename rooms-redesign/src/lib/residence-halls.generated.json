@@ -2,16 +2,16 @@
   {
     "id": "way/23543989",
     "name": "Bel Air Hall",
-    "lat": 38.9927864,
-    "lng": -76.9426274,
+    "lat": 38.9927863,
+    "lng": -76.9426272,
     "community": "Cambridge",
     "communitySlug": "cambridge-community"
   },
   {
     "id": "way/23543940",
     "name": "Cambridge Hall",
-    "lat": 38.9917301,
-    "lng": -76.9430353,
+    "lat": 38.9917302,
+    "lng": -76.9430352,
     "community": "Cambridge",
     "communitySlug": "cambridge-community"
   },
@@ -19,7 +19,7 @@
     "id": "way/23543957",
     "name": "Centreville Hall",
     "lat": 38.992279,
-    "lng": -76.9421167,
+    "lng": -76.9421166,
     "community": "Cambridge",
     "communitySlug": "cambridge-community"
   },
@@ -27,14 +27,14 @@
     "id": "way/23543980",
     "name": "Chestertown Hall",
     "lat": 38.9927813,
-    "lng": -76.9434714,
+    "lng": -76.9434715,
     "community": "Cambridge",
     "communitySlug": "cambridge-community"
   },
   {
     "id": "way/23543927",
     "name": "Cumberland Hall",
-    "lat": 38.992261,
+    "lat": 38.9922612,
     "lng": -76.9439951,
     "community": "Cambridge",
     "communitySlug": "cambridge-community"
@@ -42,8 +42,8 @@
   {
     "id": "way/23545038",
     "name": "Denton Hall",
-    "lat": 38.9922424,
-    "lng": -76.9499759,
+    "lat": 38.9922426,
+    "lng": -76.9499757,
     "community": "Denton",
     "communitySlug": "denton-community"
   },
@@ -51,14 +51,14 @@
     "id": "way/23545068",
     "name": "Easton Hall",
     "lat": 38.99304,
-    "lng": -76.9502473,
+    "lng": -76.9502472,
     "community": "Denton",
     "communitySlug": "denton-community"
   },
   {
     "id": "way/23502736",
     "name": "Elkton Hall",
-    "lat": 38.9925033,
+    "lat": 38.9925034,
     "lng": -76.9490118,
     "community": "Denton",
     "communitySlug": "denton-community"
@@ -74,8 +74,8 @@
   {
     "id": "way/23502732",
     "name": "Hagerstown Hall",
-    "lat": 38.9924232,
-    "lng": -76.9474297,
+    "lat": 38.9924233,
+    "lng": -76.9474294,
     "community": "Ellicott",
     "communitySlug": "ellicott-community"
   },
@@ -83,14 +83,14 @@
     "id": "way/23543912",
     "name": "La Plata Hall",
     "lat": 38.9924558,
-    "lng": -76.9459182,
+    "lng": -76.9459181,
     "community": "Ellicott",
     "communitySlug": "ellicott-community"
   },
   {
     "id": "way/964453320",
     "name": "Johnson-Whittle Hall",
-    "lat": 38.9910609,
+    "lat": 38.991061,
     "lng": -76.9455555,
     "community": "Heritage",
     "communitySlug": "heritage-community"
@@ -99,14 +99,14 @@
     "id": "way/964453319",
     "name": "Pyon-Chen Hall",
     "lat": 38.9918296,
-    "lng": -76.9449452,
+    "lng": -76.9449451,
     "community": "Heritage",
     "communitySlug": "heritage-community"
   },
   {
     "id": "way/120379719",
     "name": "Oakland Hall",
-    "lat": 38.993825,
+    "lat": 38.9938249,
     "lng": -76.9495509,
     "community": "Oakland",
     "communitySlug": "oakland-community"
@@ -114,15 +114,15 @@
   {
     "id": "way/23543512",
     "name": "Anne Arundel Hall",
-    "lat": 38.9859489,
-    "lng": -76.9467269,
+    "lat": 38.985949,
+    "lng": -76.9467267,
     "community": "North Hill",
     "communitySlug": "north-hill-community"
   },
   {
     "id": "way/23579434",
     "name": "Caroline Hall",
-    "lat": 38.9834951,
+    "lat": 38.9834952,
     "lng": -76.9458494,
     "community": "North Hill",
     "communitySlug": "north-hill-community"
@@ -130,24 +130,24 @@
   {
     "id": "way/23579432",
     "name": "Carroll Hall",
-    "lat": 38.9839878,
-    "lng": -76.945628,
+    "lat": 38.9839879,
+    "lng": -76.9456279,
     "community": "North Hill",
     "communitySlug": "north-hill-community"
   },
   {
     "id": "way/23585307",
     "name": "Dorchester Hall",
-    "lat": 38.9867446,
-    "lng": -76.946167,
+    "lat": 38.9867447,
+    "lng": -76.9461669,
     "community": "North Hill",
     "communitySlug": "north-hill-community"
   },
   {
     "id": "way/238683607",
     "name": "Prince Frederick Hall",
-    "lat": 38.9830694,
-    "lng": -76.9458312,
+    "lat": 38.9830696,
+    "lng": -76.9458311,
     "community": "North Hill",
     "communitySlug": "north-hill-community"
   },
@@ -155,22 +155,22 @@
     "id": "way/23891414",
     "name": "Queen Anne's Hall",
     "lat": 38.9852912,
-    "lng": -76.9461855,
+    "lng": -76.9461854,
     "community": "North Hill",
     "communitySlug": "north-hill-community"
   },
   {
     "id": "way/23585323",
     "name": "St. Mary's Hall",
-    "lat": 38.9869921,
-    "lng": -76.9456101,
+    "lat": 38.9869922,
+    "lng": -76.9456103,
     "community": "North Hill",
     "communitySlug": "north-hill-community"
   },
   {
     "id": "way/23891435",
     "name": "Somerset Hall",
-    "lat": 38.98504,
+    "lat": 38.9850401,
     "lng": -76.9455802,
     "community": "North Hill",
     "communitySlug": "north-hill-community"
@@ -178,8 +178,8 @@
   {
     "id": "way/1499355454",
     "name": "Wicomico Hall",
-    "lat": 38.9837309,
-    "lng": -76.9458701,
+    "lat": 38.983731,
+    "lng": -76.9458702,
     "community": "North Hill",
     "communitySlug": "north-hill-community"
   },
@@ -187,7 +187,7 @@
     "id": "way/23546215",
     "name": "Worcester Hall",
     "lat": 38.9846127,
-    "lng": -76.9449771,
+    "lng": -76.944977,
     "community": "North Hill",
     "communitySlug": "north-hill-community"
   },
@@ -203,14 +203,14 @@
     "id": "way/23987777",
     "name": "Baltimore Hall",
     "lat": 38.9822469,
-    "lng": -76.9422176,
+    "lng": -76.9422173,
     "community": "South Hill",
     "communitySlug": "south-hill-community"
   },
   {
     "id": "way/23987826",
     "name": "Calvert Hall",
-    "lat": 38.9829481,
+    "lat": 38.9829483,
     "lng": -76.9423126,
     "community": "South Hill",
     "communitySlug": "south-hill-community"
@@ -218,7 +218,7 @@
   {
     "id": "way/23987798",
     "name": "Cecil Hall",
-    "lat": 38.9829579,
+    "lat": 38.982958,
     "lng": -76.9416717,
     "community": "South Hill",
     "communitySlug": "south-hill-community"
@@ -226,7 +226,7 @@
   {
     "id": "way/23987837",
     "name": "Charles Hall",
-    "lat": 38.9816068,
+    "lat": 38.9816069,
     "lng": -76.9405548,
     "community": "South Hill",
     "communitySlug": "south-hill-community"
@@ -235,7 +235,7 @@
     "id": "way/23987783",
     "name": "Frederick Hall",
     "lat": 38.9820457,
-    "lng": -76.9407257,
+    "lng": -76.9407258,
     "community": "South Hill",
     "communitySlug": "south-hill-community"
   },
@@ -243,7 +243,7 @@
     "id": "way/23987891",
     "name": "Garrett Hall",
     "lat": 38.9832901,
-    "lng": -76.9426983,
+    "lng": -76.9426982,
     "community": "South Hill",
     "communitySlug": "south-hill-community"
   },
@@ -251,15 +251,15 @@
     "id": "way/23987795",
     "name": "Harford Hall",
     "lat": 38.98253,
-    "lng": -76.9409381,
+    "lng": -76.940938,
     "community": "South Hill",
     "communitySlug": "south-hill-community"
   },
   {
     "id": "way/23987773",
     "name": "Howard Hall",
-    "lat": 38.9819534,
-    "lng": -76.9419856,
+    "lat": 38.9819533,
+    "lng": -76.9419857,
     "community": "South Hill",
     "communitySlug": "south-hill-community"
   },
@@ -282,15 +282,15 @@
   {
     "id": "way/23987796",
     "name": "Prince George's Hall",
-    "lat": 38.982586,
-    "lng": -76.9418515,
+    "lat": 38.9825858,
+    "lng": -76.9418517,
     "community": "South Hill",
     "communitySlug": "south-hill-community"
   },
   {
     "id": "way/23987896",
     "name": "Talbot Hall",
-    "lat": 38.983394,
+    "lat": 38.9833941,
     "lng": -76.9422804,
     "community": "South Hill",
     "communitySlug": "south-hill-community"
@@ -299,7 +299,7 @@
     "id": "way/23987770",
     "name": "Washington Hall",
     "lat": 38.9818349,
-    "lng": -76.9414185,
+    "lng": -76.9414186,
     "community": "South Hill",
     "communitySlug": "south-hill-community"
   }

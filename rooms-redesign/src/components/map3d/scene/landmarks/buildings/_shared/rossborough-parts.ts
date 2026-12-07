@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createColoredBox } from '../../../geom-utils';
 import type { LandmarkBuildContext } from '../../types';
 
 type Point = { u: number; v: number };
@@ -86,21 +87,35 @@ export function buildRossborough(ctx: LandmarkBuildContext, main: boolean): THRE
     parts.push(ctx.helpers.withColor(g, c));
   const localBox = (u0: number, u1: number, v0: number, v1: number,
     y0: number, y1: number, c: THREE.Color) => {
-    const g = new THREE.BoxGeometry(u1 - u0, y1 - y0, v1 - v0);
-    g.rotateY(b.angle);
     const u = (u0 + u1) / 2, v = (v0 + v1) / 2;
-    g.translate(ctx.cx + u * b.ux + v * b.vx, (y0 + y1) / 2,
-      -(ctx.cy + u * b.un + v * b.vn));
-    colorPart(g, c);
+    parts.push(
+      createColoredBox(
+        u1 - u0,
+        y1 - y0,
+        v1 - v0,
+        ctx.cx + u * b.ux + v * b.vx,
+        (y0 + y1) / 2,
+        -(ctx.cy + u * b.un + v * b.vn),
+        c,
+        b.angle,
+      ),
+    );
   };
   const wallBox = (wall: Wall, width: number, depth: number, offset: number,
     y0: number, y1: number, shade: THREE.Color, shift = 0) => {
-    const g = new THREE.BoxGeometry(width, y1 - y0, depth);
-    g.rotateY(wall.angle);
     const alongX = Math.cos(wall.angle), alongN = Math.sin(wall.angle);
-    g.translate(wall.x + wall.outX * offset + alongX * shift,
-      (y0 + y1) / 2, -(wall.north + wall.outN * offset + alongN * shift));
-    colorPart(g, shade);
+    parts.push(
+      createColoredBox(
+        width,
+        y1 - y0,
+        depth,
+        wall.x + wall.outX * offset + alongX * shift,
+        (y0 + y1) / 2,
+        -(wall.north + wall.outN * offset + alongN * shift),
+        shade,
+        wall.angle,
+      ),
+    );
   };
   const vertex = (u: number, v: number, y: number): [number, number, number] => [
     ctx.cx + u * b.ux + v * b.vx, y, -(ctx.cy + u * b.un + v * b.vn),

@@ -98,7 +98,7 @@ async function fetchOverpass() {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- Geo helpers -----------------------------------------------------------
-const R7 = (v) => Math.round(v * 1e7) / 1e7;
+const R6 = (v) => Math.round(v * 1e6) / 1e6;
 const M_PER_DEG_LAT = 111320;
 const mPerDegLng = (lat) => M_PER_DEG_LAT * Math.cos((lat * Math.PI) / 180);
 
@@ -118,7 +118,7 @@ function ringAreaM2(ring) {
 
 function cleanRing(geom) {
   // geometry: [{lat, lon}, ...] → [[lng, lat], ...], drop closing dup, round
-  let pts = geom.map((g) => [R7(g.lon), R7(g.lat)]);
+  let pts = geom.map((g) => [R6(g.lon), R6(g.lat)]);
   if (pts.length > 1) {
     const [ax, ay] = pts[0], [bx, by] = pts[pts.length - 1];
     if (ax === bx && ay === by) pts = pts.slice(0, -1);
@@ -133,7 +133,7 @@ function pointOctagon(lng, lat) {
   const pts = [];
   for (let i = 0; i < 8; i++) {
     const a = (Math.PI / 4) * i;
-    pts.push([R7(lng + (r * Math.cos(a)) / kx), R7(lat + (r * Math.sin(a)) / ky)]);
+    pts.push([R6(lng + (r * Math.cos(a)) / kx), R6(lat + (r * Math.sin(a)) / ky)]);
   }
   return pts;
 }
@@ -174,7 +174,7 @@ function parseHeight(tags) {
     if (ft) { const v = parseFloat(ft[1]) * 0.3048; if (v > 0 && v < 500) return Math.round(v * 100) / 100; }
   }
   const lv = parseLevels(tags);
-  if (lv != null) return R7(lv * 3.3);
+  if (lv != null) return R6(lv * 3.3);
   return 11;
 }
 function parseLevels(tags) {
@@ -244,7 +244,7 @@ function matchUmdCode(osmName, metadata, distinctive) {
 const near = (a, b) => Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7;
 
 function stitchRings(members) {
-  const segs = members.filter((m) => Array.isArray(m.geometry) && m.geometry.length > 0).map((m) => m.geometry.map((g) => [R7(g.lon), R7(g.lat)]));
+  const segs = members.filter((m) => Array.isArray(m.geometry) && m.geometry.length > 0).map((m) => m.geometry.map((g) => [R6(g.lon), R6(g.lat)]));
   const rings = [];
   while (segs.length > 0) {
     const ring = segs.shift().slice();
@@ -335,7 +335,7 @@ async function main() {
       if (typeof el.lat === 'number' && typeof el.lon === 'number'
         && el.lat >= S && el.lat <= N && el.lon >= W && el.lon <= E) {
         if (tags.natural === 'tree') {
-          trees.push([R7(el.lon), R7(el.lat)]);
+          trees.push([R6(el.lon), R6(el.lat)]);
         } else if (tags.amenity === 'fountain') {
           areas.push({ kind: 'fountain', polygon: pointOctagon(el.lon, el.lat) });
         }
@@ -357,11 +357,10 @@ async function main() {
         }
         const b = {
           id: `way/${el.id}`,
-          name,
           footprint: ring,
           height: parseHeight(tags),
-          levels: parseLevels(tags),
         };
+        if (name) b.name = name;
         const code = matchUmdCode(name, metadata, distinctive);
         if (code) b.umdCode = code;
         buildings.push(b);
@@ -370,24 +369,22 @@ async function main() {
       if (tags.highway) {
         if (geom.length < 2) continue;
         const { kind, width } = roadClass(tags);
-        roads.push({
+        const road = {
           kind,
-          highway: tags.highway,
-          name: tags.name ?? null,
           width,
-          line: geom.map((g) => [R7(g.lon), R7(g.lat)]),
-        });
+          line: geom.map((g) => [R6(g.lon), R6(g.lat)]),
+        };
+        if (kind === 'road' && tags.name) road.name = tags.name;
+        roads.push(road);
         continue;
       }
       if (tags.waterway) {
         if (geom.length < 2) continue;
         const w = String(tags.waterway);
         waterways.push({
-          id: `way/${el.id}`,
           kind: WATERWAY_WIDTHS[w] != null ? w : 'stream',
-          name: tags.name ?? null,
           width: WATERWAY_WIDTHS[w] ?? 3,
-          line: geom.map((g) => [R7(g.lon), R7(g.lat)]),
+          line: geom.map((g) => [R6(g.lon), R6(g.lat)]),
         });
         continue;
       }
@@ -408,11 +405,10 @@ async function main() {
         const name = override.name ?? tags.name ?? null;
         const b = {
           id: override.id ?? `relation/${el.id}`,
-          name,
           footprint: ring,
           height: override.height ?? parseHeight(tags),
-          levels: override.levels ?? parseLevels(tags),
         };
+        if (name) b.name = name;
         if (holes.length > 0) b.holes = holes;
         const code = override.umdCode ?? matchUmdCode(name, metadata, distinctive);
         if (code) b.umdCode = code;
@@ -453,8 +449,8 @@ async function main() {
       const cLat = poly.reduce((s, p) => s + p[1], 0) / poly.length;
       if (Math.hypot((cLng - widen.lng) * mPerLng, (cLat - widen.lat) * M_PER_DEG_LAT) < 200) {
         area.polygon = poly.map(([lng, lat]) => [
-          R7(cLng + (lng - cLng) * widen.factor),
-          R7(cLat + (lat - cLat) * widen.factor),
+          R6(cLng + (lng - cLng) * widen.factor),
+          R6(cLat + (lat - cLat) * widen.factor),
         ]);
       }
     }
@@ -509,15 +505,15 @@ async function main() {
   if (droppedTinyAreas) console.log('NOTE: tiny areas (<200 m²) dropped to satisfy size budget');
   console.log(`umdCode matched: ${matched.length}/${buildings.length} buildings`);
 
-  const withMetaHeight = buildings.filter((b) => b.levels != null).length;
-  console.log(`buildings with real height/levels tags: ${withMetaHeight}/${buildings.length} (rest defaulted to 11 m)`);
+  const withMetaHeight = buildings.filter((b) => b.height !== 11).length;
+  console.log(`buildings with explicit height: ${withMetaHeight}/${buildings.length} (rest defaulted to 11 m)`);
 
   console.log('\n=== spot checks ===');
   for (const probe of ['mckeldin', 'stamp', 'iribe']) {
     const hits = buildings.filter((b) => b.name && b.name.toLowerCase().includes(probe));
     if (hits.length === 0) console.log(`  "${probe}": NO MATCH in OSM names`);
     for (const h of hits) {
-      console.log(`  "${probe}" → ${h.name} | id=${h.id} | height=${h.height} m | levels=${h.levels} | umdCode=${h.umdCode ?? 'none'} | pts=${h.footprint.length}`);
+      console.log(`  "${probe}" → ${h.name} | id=${h.id} | height=${h.height} m | umdCode=${h.umdCode ?? 'none'} | pts=${h.footprint.length}`);
     }
   }
 
@@ -535,7 +531,7 @@ async function main() {
     console.log(`  "Paint Branch": NO NAMED MATCH; ${east.length} waterway(s) run along the east edge (-76.94..-76.92):`);
     for (const w of east) {
       const lngs = w.line.map(([lng]) => lng);
-      console.log(`    ${w.id} kind=${w.kind} name=${w.name ?? 'none'} pts=${w.line.length} lng ${Math.min(...lngs)}..${Math.max(...lngs)}`);
+      console.log(`    kind=${w.kind} pts=${w.line.length} lng ${Math.min(...lngs)}..${Math.max(...lngs)}`);
     }
   } else {
     for (const w of pb) console.log(`  "Paint Branch" → ${w.name} | id=${w.id} | kind=${w.kind} | pts=${w.line.length}`);
