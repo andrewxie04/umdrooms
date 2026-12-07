@@ -2,6 +2,7 @@ import { formatInTimeZone } from 'date-fns-tz';
 
 export const CAMPUS_TIME_ZONE = 'America/New_York';
 const FUNCTION_ENDPOINT = '/.netlify/functions/availability-building';
+const DAY_FUNCTION_ENDPOINT = '/.netlify/functions/availability-day';
 // 43 buildings total. The function now answers each building with a single
 // one-day 25Live request (~1–3 s), so the whole campus fits in two waves. The
 // older deployment fans out one 25Live request per room; keep it at 12-way.
@@ -10,6 +11,9 @@ const LEGACY_BUILDING_FETCH_CONCURRENCY = 12;
 // Set once a deployment answers GET with 405 (it predates cacheable GETs).
 let getUnsupported = false;
 const BUILDING_FETCH_TIMEOUT_MS = 25000;
+const DAY_FETCH_TIMEOUT_MS = 15000;
+const MIN_REGRESSION_BASELINE_SLOTS = 200;
+const MIN_LIVE_TO_BASELINE_RATIO = 0.5;
 
 export function getDateKey(date) {
   return formatInTimeZone(date, CAMPUS_TIME_ZONE, 'yyyy-MM-dd');
@@ -242,4 +246,92 @@ export async function fetchAvailabilityForDate(
   await Promise.all(Array.from({ length: poolSize }, () => worker()));
 
   return results.map((building, index) => building || tasks[index].building);
+}
+
+/**
+ * Fetches all campus classrooms for a single date from the whole-campus Netlify Function.
+ * @param {string} dateKey
+ * @param {{ signal?: AbortSignal, fresh?: boolean }} [options]
+ * @returns {Promise<{ date: string, rooms: Record<string, any[]>, fetchedAt: number }>}
+ */
+export async function fetchLiveDayShard(dateKey, { signal, fresh = false } = {}) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), DAY_FETCH_TIMEOUT_MS);
+  const abortFromParent = () => controller.abort();
+
+  if (signal) {
+    if (signal.aborted) {
+      clearTimeout(timeoutId);
+      throw new DOMException('The operation was aborted.', 'AbortError');
+    }
+    signal.addEventListener('abort', abortFromParent, { once: true });
+  }
+
+  try {
+    const query = new URLSearchParams({ date: dateKey });
+    if (fresh) query.set('fresh', String(Math.floor(Date.now() / 60000)));
+    const response = await fetch(`${DAY_FUNCTION_ENDPOINT}?${query}`, {
+      signal: controller.signal,
+      ...(fresh ? { cache: 'no-store' } : {}),
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(text || `HTTP ${response.status}`);
+    }
+
+    const payload = await response.json();
+    if (
+      !payload ||
+      payload.date !== dateKey ||
+      !payload.rooms ||
+      typeof payload.rooms !== 'object' ||
+      Array.isArray(payload.rooms)
+    ) {
+      throw new Error('Malformed live day response');
+    }
+
+    return {
+      date: payload.date,
+      rooms: payload.rooms,
+      fetchedAt: typeof payload.fetchedAt === 'number' ? payload.fetchedAt : Date.now(),
+    };
+  } finally {
+    clearTimeout(timeoutId);
+    signal?.removeEventListener?.('abort', abortFromParent);
+  }
+}
+
+/**
+ * Counts non-closed schedule slots on `dateKey` across a campus building collection.
+ * @param {any[] | null | undefined} buildings
+ * @param {string} dateKey
+ * @returns {number}
+ */
+export function countNonClosedSlotsForDate(buildings, dateKey) {
+  let count = 0;
+  for (const building of buildings || []) {
+    for (const room of building.classrooms || []) {
+      for (const slot of room.availability_times || []) {
+        if (String(slot?.date || '').slice(0, 10) !== dateKey) continue;
+        if (String(slot?.event_name || '').trim().toLowerCase() === 'closed') continue;
+        count += 1;
+      }
+    }
+  }
+  return count;
+}
+
+/**
+ * Flags a live response that dropped by more than 50% compared to a rich baseline.
+ * @param {any[] | null | undefined} baselineBuildings
+ * @param {any[] | null | undefined} candidateBuildings
+ * @param {string} dateKey
+ * @returns {boolean}
+ */
+export function isSuspiciousScheduleDrop(baselineBuildings, candidateBuildings, dateKey) {
+  const baseline = countNonClosedSlotsForDate(baselineBuildings, dateKey);
+  if (baseline < MIN_REGRESSION_BASELINE_SLOTS) return false;
+  const candidate = countNonClosedSlotsForDate(candidateBuildings, dateKey);
+  return candidate < baseline * MIN_LIVE_TO_BASELINE_RATIO;
 }

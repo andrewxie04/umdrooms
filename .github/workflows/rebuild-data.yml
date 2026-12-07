@@ -2,11 +2,11 @@ name: Daily Data Bake Scheduler
 
 on:
   schedule:
-    # Run daily at 09:00 UTC (5 AM EST / 4 AM EDT). The commit carries
-    # [skip ci] so Netlify does not build twice — the scheduled-rebuild
-    # function (netlify.toml, 10:00 UTC) triggers the deploy that actually
-    # publishes this data, so it must stay AFTER this job.
+    # Run twice daily (09:00 UTC and 14:00 UTC) so if 25Live maintenance
+    # causes the early run's regression guard to abort, the second run
+    # recovers. Commits trigger an immediate Netlify deploy once validated.
     - cron: '0 9 * * *'
+    - cron: '0 14 * * *'
   workflow_dispatch:
 
 # Required for the final `git push` — the default GITHUB_TOKEN is read-only
@@ -28,7 +28,11 @@ jobs:
 
       - name: Update classroom availability data
         run: |
-          AVAIL_FORCE_REFRESH=1 node scripts/update-buildings-data.js
+          AVAIL_FORCE_REFRESH=1 node scripts/update-buildings-data.js || {
+            echo "First bake attempt failed or tripped regression guard; retrying in 60s..."
+            sleep 60
+            AVAIL_FORCE_REFRESH=1 node scripts/update-buildings-data.js
+          }
 
       - name: Bake campus 3D geometry
         run: |
@@ -39,5 +43,5 @@ jobs:
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           git add rooms-redesign/public/buildings_data.json rooms-redesign/public/buildings_metadata.json rooms-redesign/public/campus-data.json
-          git diff-index --quiet HEAD || git commit -m "chore(data): automated daily data refresh [skip ci]"
+          git diff-index --quiet HEAD || git commit -m "chore(data): automated daily data refresh"
           git push

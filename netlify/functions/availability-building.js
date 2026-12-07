@@ -111,26 +111,124 @@ function slotsFromItems(date, items) {
   }));
 }
 
-/** Returns Map(roomId → slots) for every requested room on `date`. */
-async function fetchBuildingAvailability(roomIds, date, timeoutMs = BATCH_TIMEOUT_MS) {
+function isNonClosedSlot(slot) {
+  return String(slot?.event_name || '').trim().toLowerCase() !== 'closed';
+}
+
+function getBakedRoomSlotsForDate(building, date) {
+  const byId = new Map();
+  let hasBakedDate = false;
+  let bakedNonClosed = 0;
+
+  for (const room of building.classrooms || []) {
+    const id = String(room.id);
+    const daySlots = (Array.isArray(room.availability_times) ? room.availability_times : []).filter(
+      (slot) => String(slot?.date || '').slice(0, 10) === date
+    );
+    if (daySlots.length > 0) hasBakedDate = true;
+    byId.set(id, daySlots);
+    if (isFetchableRoom(room)) {
+      for (const slot of daySlots) {
+        if (isNonClosedSlot(slot)) bakedNonClosed += 1;
+      }
+    }
+  }
+
+  return { byId, hasBakedDate, bakedNonClosed };
+}
+
+/** Returns { byRoom, returnedIds } for requested rooms on `date`. */
+async function fetchBuildingAvailabilityDetailed(roomIds, date, timeoutMs = BATCH_TIMEOUT_MS) {
+  const requestedSet = new Set(roomIds.map(String));
   const response = await fetchWithTimeout(availabilityUrl(roomIds, date), timeoutMs);
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
   const data = await response.json();
   const byRoom = new Map(roomIds.map((id) => [String(id), []]));
+  const returnedIds = new Set();
   for (const subject of data.subjects || []) {
     const id = String(subject.itemId ?? '');
-    if (!byRoom.has(id)) continue;
-    byRoom.get(id).push(...slotsFromItems(subject.item_date || '', subject.items));
+    if (!requestedSet.has(id)) continue;
+    returnedIds.add(id);
+    byRoom.get(id).push(...slotsFromItems(subject.item_date || date, subject.items));
   }
+  return { byRoom, returnedIds };
+}
+
+/** Returns Map(roomId → slots) for every requested room on `date`. */
+async function fetchBuildingAvailability(roomIds, date, timeoutMs = BATCH_TIMEOUT_MS) {
+  const { byRoom } = await fetchBuildingAvailabilityDetailed(roomIds, date, timeoutMs);
   return byRoom;
 }
 
-/** Fallback for a failed batch: the same single-day query, one room at a time. */
+/** Fallback for a failed batch or missing room: single-day query, one room at a time. */
 async function fetchRoomAvailability(roomId, date) {
-  const rooms = await fetchBuildingAvailability([roomId], date, TIMEOUT_MS);
-  return rooms.get(String(roomId)) || [];
+  const { byRoom, returnedIds } = await fetchBuildingAvailabilityDetailed([roomId], date, TIMEOUT_MS);
+  const id = String(roomId);
+  if (!returnedIds.has(id)) {
+    throw new Error(`25Live omitted room ${id}`);
+  }
+  return byRoom.get(id) || [];
+}
+
+async function fetchRoomsWithMissingRetries(fetchableRooms, date, bakedInfo) {
+  const resultsById = new Map();
+  const missingRooms = [];
+
+  try {
+    const { byRoom, returnedIds } = await fetchBuildingAvailabilityDetailed(
+      fetchableRooms.map((room) => room.id),
+      date
+    );
+    for (const room of fetchableRooms) {
+      const id = String(room.id);
+      if (returnedIds.has(id)) {
+        resultsById.set(id, byRoom.get(id) || []);
+      } else {
+        missingRooms.push(room);
+      }
+    }
+  } catch (batchError) {
+    console.warn(`Batch availability failed; retrying ${fetchableRooms.length} rooms individually:`, batchError.message);
+    missingRooms.push(...fetchableRooms);
+  }
+
+  const failedRoomIds = [];
+  if (missingRooms.length > 0) {
+    await runPool(
+      missingRooms,
+      async (room) => {
+        const id = String(room.id);
+        try {
+          const slots = await fetchRoomAvailability(room.id, date);
+          resultsById.set(id, slots);
+        } catch (_) {
+          failedRoomIds.push(id);
+        }
+      },
+      ROOM_CONCURRENCY
+    );
+  }
+
+  if (failedRoomIds.length > 0) {
+    const maxAllowedFailures = Math.floor(fetchableRooms.length * 0.2);
+    if (!bakedInfo.hasBakedDate || failedRoomIds.length > maxAllowedFailures) {
+      throw new Error(`Incomplete availability: ${failedRoomIds.length}/${fetchableRooms.length} rooms failed`);
+    }
+    for (const id of failedRoomIds) {
+      resultsById.set(id, bakedInfo.byId.get(id) || []);
+    }
+  }
+
+  let liveNonClosed = 0;
+  for (const slots of resultsById.values()) {
+    for (const slot of slots) {
+      if (isNonClosedSlot(slot)) liveNonClosed += 1;
+    }
+  }
+
+  return { resultsById, liveNonClosed };
 }
 
 async function runPool(items, worker, limit) {
@@ -184,6 +282,7 @@ exports.handler = async (event) => {
     return badRequest(`Unknown building code: ${buildingCode || 'missing'}`);
   }
 
+  const bakedInfo = getBakedRoomSlotsForDate(trustedBuilding, date);
   const nextBuilding = {
     ...trustedBuilding,
     classrooms: (trustedBuilding.classrooms || []).map((room) => ({
@@ -199,18 +298,23 @@ exports.handler = async (event) => {
 
   try {
     if (fetchableRooms.length) {
-      try {
-        const byRoom = await fetchBuildingAvailability(fetchableRooms.map((room) => room.id), date);
-        for (const room of fetchableRooms) room.availability_times = byRoom.get(String(room.id)) || [];
-      } catch (batchError) {
-        console.warn(`Batch availability failed for ${buildingCode}; retrying per room:`, batchError.message);
-        await runPool(
-          fetchableRooms,
-          async (room) => {
-            room.availability_times = await fetchRoomAvailability(room.id, date);
-          },
-          ROOM_CONCURRENCY
+      let attemptResult = await fetchRoomsWithMissingRetries(fetchableRooms, date, bakedInfo);
+      if (bakedInfo.bakedNonClosed >= 8 && attemptResult.liveNonClosed === 0) {
+        console.warn(
+          `Degraded 25Live schedule for ${buildingCode} on ${date} (live=0 vs baked=${bakedInfo.bakedNonClosed}); retrying once.`
         );
+        attemptResult = await fetchRoomsWithMissingRetries(fetchableRooms, date, bakedInfo);
+        if (attemptResult.liveNonClosed === 0) {
+          return json(502, {
+            error: '25Live returned a degraded schedule for building',
+            buildingCode,
+            bakedNonClosed: bakedInfo.bakedNonClosed,
+            liveNonClosed: 0,
+          });
+        }
+      }
+      for (const room of fetchableRooms) {
+        room.availability_times = attemptResult.resultsById.get(String(room.id)) || [];
       }
     }
 
@@ -223,4 +327,4 @@ exports.handler = async (event) => {
   }
 };
 
-module.exports.__test = { availabilityUrl, slotsFromItems, fetchBuildingAvailability };
+module.exports.__test = { availabilityUrl, slotsFromItems, fetchBuildingAvailability, fetchBuildingAvailabilityDetailed };

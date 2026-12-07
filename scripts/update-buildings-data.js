@@ -12,7 +12,10 @@ const UNMATCHED_TO_LABEL = path.join(API_DIR, 'unmatched_classrooms_to_label.jso
 const OUTPUT_JSON = path.join(ROOT, 'rooms-redesign', 'public', 'buildings_data.json');
 const OUTPUT_METADATA_JSON = path.join(ROOT, 'rooms-redesign', 'public', 'buildings_metadata.json');
 
-const MAX_WORKERS = Number(process.env.AVAIL_MAX_WORKERS || 25);
+const MAX_WORKERS = Number(process.env.AVAIL_MAX_WORKERS || 12);
+const FETCH_TIMEOUT_MS = 15000;
+const FETCH_MAX_ATTEMPTS = 3;
+const FETCH_BACKOFF_MS = [500, 1500];
 const CACHE_HOURS = Number(process.env.AVAIL_CACHE_HOURS || 6);
 const FORCE_REFRESH = process.env.AVAIL_FORCE_REFRESH === '1';
 
@@ -1442,9 +1445,131 @@ async function fetchWithTimeout(url, timeoutMs) {
   }
 }
 
-async function fetchAvailability(classroom, startDate) {
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isFetchableClassroom(room) {
+  return Number.isFinite(Number(room?.id)) && room?.source !== 'supplemental' && !room?.supplemental;
+}
+
+function isNonClosedSlot(slot) {
+  return String(slot?.event_name || '').trim().toLowerCase() !== 'closed';
+}
+
+function slotDateKey(slot) {
+  return String(slot?.date || '').slice(0, 10);
+}
+
+function countNonClosedByDate(buildings, minDate = '') {
+  const counts = new Map();
+  const seenDates = new Set();
+
+  for (const building of buildings || []) {
+    for (const room of building?.classrooms || []) {
+      if (!isFetchableClassroom(room)) continue;
+      for (const slot of room?.availability_times || []) {
+        const dateKey = slotDateKey(slot);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) continue;
+        if (minDate && dateKey < minDate) continue;
+        seenDates.add(dateKey);
+        if (!isNonClosedSlot(slot)) continue;
+        counts.set(dateKey, (counts.get(dateKey) || 0) + 1);
+      }
+    }
+  }
+
+  return { counts, seenDates };
+}
+
+function validateBakeAgainstPrevious(previousBuildings, nextBuildings, { startDate = '', failedCount = 0, fetchableCount = 0 } = {}) {
+  const reasons = [];
+
+  if (fetchableCount > 0) {
+    const maxAllowedFailed = Math.max(10, Math.floor(fetchableCount * 0.05));
+    if (failedCount > maxAllowedFailed) {
+      reasons.push(
+        `Too many failed classrooms: ${failedCount}/${fetchableCount} exceeded limit ${maxAllowedFailed}`
+      );
+    }
+  }
+
+  let overlapDates = [];
+  let prevOverlapTotal = 0;
+  let nextOverlapTotal = 0;
+
+  if (Array.isArray(previousBuildings) && previousBuildings.length > 0) {
+    const prev = countNonClosedByDate(previousBuildings, startDate);
+    const next = countNonClosedByDate(nextBuildings, startDate);
+    overlapDates = [...prev.seenDates].filter((date) => next.seenDates.has(date)).sort();
+
+    for (const date of overlapDates) {
+      const prevCount = prev.counts.get(date) || 0;
+      const nextCount = next.counts.get(date) || 0;
+      prevOverlapTotal += prevCount;
+      nextOverlapTotal += nextCount;
+      if (prevCount >= 200 && nextCount < prevCount * 0.6) {
+        reasons.push(
+          `Date ${date} non-closed events dropped >40% (${prevCount} -> ${nextCount})`
+        );
+      }
+    }
+
+    if (prevOverlapTotal >= 500 && nextOverlapTotal < prevOverlapTotal * 0.65) {
+      reasons.push(
+        `Total overlapping non-closed events dropped >35% (${prevOverlapTotal} -> ${nextOverlapTotal} across ${overlapDates.length} dates)`
+      );
+    }
+  }
+
+  return {
+    ok: reasons.length === 0,
+    reasons,
+    overlapDates,
+    prevOverlapTotal,
+    nextOverlapTotal,
+  };
+}
+
+function parseAvailabilitySubjects(data) {
+  const availabilityDict = new Map();
+  for (const subject of data.subjects || []) {
+    const date = subject.item_date || '';
+    for (const item of subject.items || []) {
+      const timeStart = item.start || 'N/A';
+      const timeEnd = item.end || 'N/A';
+      const key = `${date}|${timeStart}|${timeEnd}`;
+      if (!availabilityDict.has(key)) {
+        availabilityDict.set(key, {
+          date,
+          event_name: [item.itemName || 'N/A'],
+          time_start: timeStart,
+          time_end: timeEnd,
+          status: item.type_id ?? 'N/A',
+          additional_details: [item.itemId2 || 'N/A'],
+        });
+      } else {
+        const entry = availabilityDict.get(key);
+        entry.event_name.push(item.itemName || 'N/A');
+        entry.additional_details.push(item.itemId2 || 'N/A');
+      }
+    }
+  }
+
+  const availability = [];
+  for (const entry of availabilityDict.values()) {
+    availability.push({
+      ...entry,
+      event_name: entry.event_name.join(', '),
+      additional_details: entry.additional_details.map(String).join(', '),
+    });
+  }
+  return availability;
+}
+
+async function fetchAvailability(classroom, startDate, previousByRoomId = null) {
   if (classroom?.source === 'supplemental') {
-    return;
+    return { ok: true, skipped: true };
   }
 
   const startDatetime = `${startDate}T00:00:00`;
@@ -1460,49 +1585,48 @@ async function fetchAvailability(classroom, startDate) {
   });
 
   const url = `https://25live.collegenet.com/25live/data/umd/run/availability/availabilitydata.json?${params.toString()}`;
-  try {
-    const res = await fetchWithTimeout(url, 10000);
+  const prevSlots = (previousByRoomId?.get(String(classroom.id)) || []).filter(
+    (slot) => slotDateKey(slot) >= startDate
+  );
+  const prevOverlapDates = new Set(prevSlots.map(slotDateKey));
+  const prevNonClosedOverlap = prevSlots.filter(isNonClosedSlot).length;
+
+  async function attemptFetchOnce() {
+    const res = await fetchWithTimeout(url, FETCH_TIMEOUT_MS);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
+    if (!Array.isArray(data?.subjects) || data.subjects.length === 0) {
+      throw new Error('25Live returned empty subjects');
+    }
+    return parseAvailabilitySubjects(data);
+  }
 
-    const availabilityDict = new Map();
-    for (const subject of data.subjects || []) {
-      const date = subject.item_date || '';
-      for (const item of subject.items || []) {
-        const timeStart = item.start || 'N/A';
-        const timeEnd = item.end || 'N/A';
-        const key = `${date}|${timeStart}|${timeEnd}`;
-        if (!availabilityDict.has(key)) {
-          availabilityDict.set(key, {
-            date,
-            event_name: [item.itemName || 'N/A'],
-            time_start: timeStart,
-            time_end: timeEnd,
-            status: item.type_id ?? 'N/A',
-            additional_details: [item.itemId2 || 'N/A'],
-          });
-        } else {
-          const entry = availabilityDict.get(key);
-          entry.event_name.push(item.itemName || 'N/A');
-          entry.additional_details.push(item.itemId2 || 'N/A');
+  let lastError = null;
+  for (let attempt = 1; attempt <= FETCH_MAX_ATTEMPTS; attempt++) {
+    try {
+      let availability = await attemptFetchOnce();
+      if (prevNonClosedOverlap >= 3) {
+        const nextNonClosedOverlap = availability.filter(
+          (slot) => prevOverlapDates.has(slotDateKey(slot)) && isNonClosedSlot(slot)
+        ).length;
+        if (nextNonClosedOverlap === 0) {
+          await sleep(1000);
+          availability = await attemptFetchOnce();
         }
       }
+      classroom.availability_times = availability;
+      return { ok: true };
+    } catch (err) {
+      lastError = err;
+      if (attempt < FETCH_MAX_ATTEMPTS) {
+        await sleep(FETCH_BACKOFF_MS[attempt - 1] || 1500);
+      }
     }
-
-    const availability = [];
-    for (const entry of availabilityDict.values()) {
-      availability.push({
-        ...entry,
-        event_name: entry.event_name.join(', '),
-        additional_details: entry.additional_details.map(String).join(', '),
-      });
-    }
-
-    classroom.availability_times = availability;
-  } catch (err) {
-    console.warn(`Availability fetch failed for ${classroom.id}: ${err.message}`);
-    classroom.availability_times = [];
   }
+
+  console.warn(`Availability fetch failed for ${classroom.id} after ${FETCH_MAX_ATTEMPTS} attempts: ${lastError?.message}`);
+  classroom.availability_times = prevSlots;
+  return { ok: false, carriedForward: true };
 }
 
 async function runPool(items, worker, limit) {
@@ -1528,6 +1652,26 @@ async function runPool(items, worker, limit) {
 
 async function main() {
   const startDate = process.env.AVAIL_START_DATE || getTodayInEastern();
+
+  let previousBuildings = null;
+  const previousByRoomId = new Map();
+  if (fs.existsSync(OUTPUT_JSON)) {
+    try {
+      const existing = readJson(OUTPUT_JSON);
+      if (Array.isArray(existing) && existing.length > 0) {
+        previousBuildings = existing;
+        for (const building of existing) {
+          for (const room of building?.classrooms || []) {
+            if (Array.isArray(room?.availability_times)) {
+              previousByRoomId.set(String(room.id), room.availability_times);
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.warn(`Could not read existing ${OUTPUT_JSON} for regression baseline: ${err.message}`);
+    }
+  }
 
   if (!FORCE_REFRESH && fileFreshEnough(OUTPUT_JSON)) {
     if (cachedFileCoversStartDate(OUTPUT_JSON, startDate)) {
@@ -1586,10 +1730,13 @@ async function main() {
   console.log(`Fetching availability for ${total} rooms (start date ${startDate})...`);
 
   let completed = 0;
+  let failedCount = 0;
+  const fetchableCount = allClassrooms.filter((room) => room?.source !== 'supplemental').length;
   await runPool(
     allClassrooms,
     async (room) => {
-      await fetchAvailability(room, startDate);
+      const outcome = await fetchAvailability(room, startDate, previousByRoomId);
+      if (outcome && outcome.ok === false) failedCount += 1;
       completed += 1;
       if (completed % 25 === 0 || completed === total) {
         process.stdout.write(`\rProgress: ${completed}/${total}`);
@@ -1600,6 +1747,23 @@ async function main() {
   process.stdout.write('\n');
 
   const buildingsWithRooms = buildings.filter((b) => b.classrooms && b.classrooms.length);
+  const validation = validateBakeAgainstPrevious(previousBuildings, buildingsWithRooms, {
+    startDate,
+    failedCount,
+    fetchableCount,
+  });
+  if (!validation.ok && process.env.AVAIL_ALLOW_REGRESSION !== '1') {
+    console.error('Refusing to overwrite buildings_data.json due to schedule regression:');
+    for (const reason of validation.reasons) {
+      console.error(`  - ${reason}`);
+    }
+    console.error(
+      `Overlapping dates checked (${validation.overlapDates.length}): ` +
+        `${validation.prevOverlapTotal} -> ${validation.nextOverlapTotal} non-closed events`
+    );
+    process.exit(1);
+  }
+
   fs.writeFileSync(OUTPUT_JSON, JSON.stringify(buildingsWithRooms, null, 2));
   writeMetadataFile(buildingsWithRooms);
   console.log(`Wrote ${OUTPUT_JSON}`);
@@ -1613,7 +1777,16 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  isFetchableClassroom,
+  isNonClosedSlot,
+  countNonClosedByDate,
+  validateBakeAgainstPrevious,
+};

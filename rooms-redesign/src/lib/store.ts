@@ -20,9 +20,11 @@ import { campusDateTime, campusFormat, scheduleEnd, validSchedule } from './sche
 import {
   fetchAvailabilityForDate,
   fetchJsonWithProgress,
+  fetchLiveDayShard,
   getCoverageRange,
   getDateKey,
   isDateCovered,
+  isSuspiciousScheduleDrop,
   stripAvailability,
 } from './availabilityData.js';
 import {
@@ -258,6 +260,7 @@ function errorMessage(error: unknown, fallback: string): string {
 
 const dayCache = new Map<string, CampusBuildingRecord[]>();
 const dayCacheAt = new Map<string, number>();
+const liveDayAt = new Map<string, number>();
 const libcalCache = new Map<string, CampusBuildingRecord[]>();
 const diningCache = new Map<string, DiningRecord[]>();
 const prefetchInFlight = new Set<string>();
@@ -266,7 +269,10 @@ function cacheDay(dateKey: string, buildings: CampusBuildingRecord[], at = Date.
   boundedCacheSet(dayCache, dateKey, buildings, DAY_CACHE_LIMIT);
   dayCacheAt.set(dateKey, at);
   for (const key of dayCacheAt.keys()) {
-    if (!dayCache.has(key)) dayCacheAt.delete(key);
+    if (!dayCache.has(key)) {
+      dayCacheAt.delete(key);
+      liveDayAt.delete(key);
+    }
   }
 }
 
@@ -278,6 +284,7 @@ function cacheDay(dateKey: string, buildings: CampusBuildingRecord[], at = Date.
 
 let activeFetchId = 0;
 let dayAbort: AbortController | null = null;
+let liveRevalidateAbort: AbortController | null = null;
 let libcalAbort: AbortController | null = null;
 let diningAbort: AbortController | null = null;
 let initPromise: Promise<void> | null = null;
@@ -428,6 +435,16 @@ function loadBundledBuildings(): Promise<CampusBuildingRecord[]> {
 // overlaps the 3D scene build instead of waiting behind it.
 let earlyShard: { dateKey: string; response: Promise<Response> } | null = null;
 
+function applyDayShard(rooms: Record<string, CampusTimeBlock[]>): CampusBuildingRecord[] {
+  return inventorySkeleton.map((building) => ({
+    ...building,
+    classrooms: (building.classrooms || []).map((room) => ({
+      ...room,
+      availability_times: rooms[`${building.code}/${room.id}`] ?? [],
+    })),
+  }));
+}
+
 async function loadBundledDay(dateKey: string, signal?: AbortSignal, fallbackToArchive = true): Promise<CampusBuildingRecord[]> {
   try {
     const early = earlyShard?.dateKey === dateKey ? earlyShard.response : null;
@@ -436,14 +453,7 @@ async function loadBundledDay(dateKey: string, signal?: AbortSignal, fallbackToA
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const shard = await response.json() as { date?: string; rooms?: Record<string, CampusTimeBlock[]> };
     if (shard?.date !== dateKey || !shard.rooms) throw new Error('Malformed day shard');
-    const rooms = shard.rooms;
-    return inventorySkeleton.map((building) => ({
-      ...building,
-      classrooms: (building.classrooms || []).map((room) => ({
-        ...room,
-        availability_times: rooms[`${building.code}/${room.id}`] ?? [],
-      })),
-    }));
+    return applyDayShard(shard.rooms);
   } catch (error) {
     if (signal?.aborted || !fallbackToArchive) throw error;
     console.warn(`Day shard ${dateKey} unavailable; loading the full archive:`, error);
@@ -802,12 +812,93 @@ function roomTotal(buildings: CampusBuildingRecord[]): number {
   return buildings.reduce((sum, b) => sum + (b.classrooms || []).length, 0);
 }
 
+/** Silently upgrades a baked/cached day shard with verified live 25Live data. */
+function revalidateDayInBackground(
+  dateKey: string,
+  baseline: CampusBuildingRecord[],
+  fetchId: number,
+  fresh = false
+): void {
+  liveRevalidateAbort?.abort();
+  const controller = new AbortController();
+  liveRevalidateAbort = controller;
+
+  fetchLiveDayShard(dateKey, { signal: controller.signal, fresh })
+    .then((shard) => {
+      if (
+        controller.signal.aborted ||
+        activeFetchId !== fetchId ||
+        useCampusStore.getState().activeDateKey !== dateKey
+      ) {
+        return;
+      }
+      const liveBuildings = sortBuildings(applyDayShard(shard.rooms as Record<string, CampusTimeBlock[]>));
+      if (isSuspiciousScheduleDrop(baseline, liveBuildings, dateKey)) {
+        console.warn(`Ignoring suspicious live schedule drop for ${dateKey}; keeping baseline snapshot.`);
+        return;
+      }
+      liveDayAt.set(dateKey, shard.fetchedAt);
+      cacheDay(dateKey, liveBuildings, shard.fetchedAt);
+      void persistDay(dateKey, liveBuildings);
+      setClassroomRaw(liveBuildings);
+      const current = useCampusStore.getState().dayFetch;
+      recomputeBuildings({
+        dayFetch: {
+          ...current,
+          status: 'ready',
+          updatedAt: shard.fetchedAt,
+          error: null,
+          progress: 1,
+          indeterminate: false,
+          dateKey,
+          completedRooms: roomTotal(liveBuildings),
+          totalRooms: roomTotal(liveBuildings),
+          completedBuildings: liveBuildings.length,
+          totalBuildings: liveBuildings.length,
+        },
+      });
+    })
+    .catch(() => {
+      // Keep the baked/baseline snapshot silently when live revalidation is unavailable.
+    });
+}
+
 /** Ensures classroom availability data for a campus date key (yyyy-MM-dd). */
 async function ensureDayData(dateKey: string, force = false): Promise<void> {
   if (!inventorySkeleton.length) return;
+  liveRevalidateAbort?.abort();
+  liveRevalidateAbort = null;
 
-  // Fetch the historical archive only when the selected day is inside it.
-  if (isDateCovered(dateKey, bundledCoverage)) {
+  // Serve baked shard immediately when covered and not forced, then verify live in background.
+  if (!force && isDateCovered(dateKey, bundledCoverage)) {
+    const maxAge = useCampusStore.getState().viewMode === 'now'
+      ? NOW_REFRESH_MS : SCHEDULE_CACHE_MS;
+    const liveAt = liveDayAt.get(dateKey);
+    const cachedLive = liveAt != null && Date.now() - liveAt < maxAge
+      ? dayCache.get(dateKey)
+      : undefined;
+    if (cachedLive) {
+      dayAbort?.abort();
+      activeFetchId += 1;
+      resolvedClassroomCodes.clear();
+      failedClassroomCodes.clear();
+      setClassroomRaw(cachedLive);
+      recomputeBuildings({
+        dayFetch: {
+          ...EMPTY_DAY_FETCH_STATE,
+          status: 'ready',
+          updatedAt: liveAt,
+          progress: 1,
+          dateKey,
+          completedRooms: roomTotal(cachedLive),
+          totalRooms: roomTotal(cachedLive),
+          completedBuildings: cachedLive.length,
+          totalBuildings: cachedLive.length,
+        },
+      });
+      return;
+    }
+
     dayAbort?.abort();
     const shardAbort = new AbortController();
     dayAbort = shardAbort;
@@ -843,6 +934,9 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
           totalBuildings: data.length,
         },
       });
+      if (dateKey >= getDateKey(new Date())) {
+        revalidateDayInBackground(dateKey, data, fetchId, false);
+      }
       return;
     } catch (error) {
       if (activeFetchId !== fetchId) return;
@@ -858,6 +952,7 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
   if (cached && Date.now() - (dayCacheAt.get(dateKey) ?? 0) >= maxAge) {
     dayCache.delete(dateKey);
     dayCacheAt.delete(dateKey);
+    liveDayAt.delete(dateKey);
     cached = undefined;
   }
   // An expired snapshot of the same day is still mostly right: show it at
@@ -872,6 +967,7 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
     if (persisted && Date.now() - persisted.at < maxAge) {
       cached = persisted.buildings;
       cacheDay(dateKey, cached, persisted.at);
+      liveDayAt.set(dateKey, persisted.at);
     } else if (persisted) {
       stale = persisted.buildings;
     }
@@ -885,7 +981,7 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
     recomputeBuildings({
       dayFetch: {
         status: 'ready',
-        updatedAt: dayCacheAt.get(dateKey),
+        updatedAt: liveDayAt.get(dateKey) ?? dayCacheAt.get(dateKey),
         progress: 1,
         indeterminate: false,
         error: null,
@@ -900,6 +996,10 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
   }
 
   if (!inventorySkeleton.length) return;
+
+  const priorSnapshot = force && isDateCovered(dateKey, bundledCoverage) && classroomRaw.length
+    ? classroomRaw
+    : null;
 
   dayAbort?.abort();
   const controller = new AbortController();
@@ -935,6 +1035,40 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
       await invalidatePersistedDay(dateKey);
       if (activeFetchId !== fetchId || controller.signal.aborted) return;
     }
+
+    try {
+      const shard = await fetchLiveDayShard(dateKey, { signal: controller.signal, fresh: force });
+      if (activeFetchId !== fetchId || controller.signal.aborted) return;
+      const sorted = sortBuildings(applyDayShard(shard.rooms as Record<string, CampusTimeBlock[]>));
+      const baseline = stale ?? priorSnapshot;
+      if (baseline && isSuspiciousScheduleDrop(baseline, sorted, dateKey)) {
+        throw new Error(`Live day shard showed suspicious schedule drop for ${dateKey}`);
+      }
+      liveDayAt.set(dateKey, shard.fetchedAt);
+      cacheDay(dateKey, sorted, shard.fetchedAt);
+      void persistDay(dateKey, sorted);
+      setClassroomRaw(sorted);
+      recomputeBuildings({
+        dayFetch: {
+          status: 'ready',
+          updatedAt: shard.fetchedAt,
+          progress: 1,
+          indeterminate: false,
+          error: null,
+          dateKey,
+          completedRooms: roomTotal(sorted),
+          totalRooms: roomTotal(sorted),
+          completedBuildings: sorted.length,
+          totalBuildings: sorted.length,
+        },
+      });
+      return;
+    } catch (dayErr) {
+      if (controller.signal.aborted || activeFetchId !== fetchId) return;
+      // Fall back to per-building endpoint (e.g. older deployment or partial recovery).
+      void dayErr;
+    }
+
     const data = await fetchLiveAvailability(inventorySkeleton, dateKey, {
       signal: controller.signal,
       priority: priorityBuildingCodes(),
@@ -981,7 +1115,9 @@ async function ensureDayData(dateKey: string, force = false): Promise<void> {
       return staleRetained.has(code) ? staleByCode.get(code) ?? building : building;
     }));
     if (failedClassroomCodes.size === 0 && staleRetained.size === 0) {
-      cacheDay(dateKey, sorted);
+      const now = Date.now();
+      liveDayAt.set(dateKey, now);
+      cacheDay(dateKey, sorted, now);
       void persistDay(dateKey, sorted);
     }
     setClassroomRaw(sorted);
@@ -1261,14 +1397,19 @@ function refreshForActiveDate(force = false): void {
 function maybeRefreshNow(): void {
   const s = useCampusStore.getState();
   if (s.viewMode !== 'now' || s.dayFetch.status !== 'ready' ||
-      isDateCovered(s.activeDateKey, bundledCoverage) ||
       (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
-  const lastFetch = dayCacheAt.get(s.activeDateKey) ?? 0;
+  const lastFetch = liveDayAt.get(s.activeDateKey) ?? dayCacheAt.get(s.activeDateKey) ?? 0;
   if (Date.now() - lastFetch < NOW_REFRESH_MS) return;
+  if (isDateCovered(s.activeDateKey, bundledCoverage)) {
+    // Revalidate covered Now days silently in the background without flashing unknown.
+    revalidateDayInBackground(s.activeDateKey, classroomRaw, activeFetchId, true);
+    return;
+  }
   // A failed refresh must not make an older snapshot look fresh on a later
   // mode switch. The loading state prevents overlapping refreshes.
   dayCache.delete(s.activeDateKey);
   dayCacheAt.delete(s.activeDateKey);
+  liveDayAt.delete(s.activeDateKey);
   refreshForActiveDate(true);
 }
 
@@ -1445,6 +1586,7 @@ export const useCampusStore = create<CampusStore>()((set, get) => ({
     if (state.viewMode !== 'now' || state.dayFetch.status !== 'ready') return;
     dayCache.delete(state.activeDateKey);
     dayCacheAt.delete(state.activeDateKey);
+    liveDayAt.delete(state.activeDateKey);
     refreshForActiveDate(true);
   },
   // A failed refresh may leave an older cached success; Retry must recheck the feed.
