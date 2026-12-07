@@ -1,4 +1,5 @@
 import { Component, type ReactNode, type ErrorInfo } from 'react';
+import { isChunkLoadError, reloadOnceForChunkError } from '@/lib/chunkRecovery';
 
 interface Props {
   children: ReactNode;
@@ -22,6 +23,9 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('Unhandled UI render error caught by ErrorBoundary:', error, errorInfo);
+    if (isChunkLoadError(error)) {
+      reloadOnceForChunkError();
+    }
   }
 
   private handleReload = () => {
@@ -38,6 +42,8 @@ export class ErrorBoundary extends Component<Props, State> {
         return this.props.fallback;
       }
 
+      const chunkError = isChunkLoadError(this.state.error);
+
       return (
         <div className="min-h-screen w-full flex items-center justify-center bg-neutral-950 text-neutral-100 p-6 font-sans">
           <div className="max-w-md w-full rounded-2xl bg-neutral-900/90 border border-neutral-800 p-8 shadow-2xl backdrop-blur-xl space-y-6 text-center">
@@ -46,9 +52,13 @@ export class ErrorBoundary extends Component<Props, State> {
             </div>
             
             <div className="space-y-2">
-              <h2 className="text-xl font-semibold tracking-tight">Something went wrong</h2>
+              <h2 className="text-xl font-semibold tracking-tight">
+                {chunkError ? 'New version available' : 'Something went wrong'}
+              </h2>
               <p className="text-sm text-neutral-400">
-                The map or application interface encountered an unexpected rendering error.
+                {chunkError
+                  ? 'A recent update replaced part of this page. Reload to get the latest version.'
+                  : 'The map or application interface encountered an unexpected rendering error.'}
               </p>
             </div>
 

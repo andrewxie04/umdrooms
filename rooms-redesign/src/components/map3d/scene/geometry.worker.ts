@@ -2,9 +2,12 @@
 import { uniqueBuildingFootprints } from './building-footprints';
 import { buildSceneGeometries, buildSurroundingsGeometries } from './geometry';
 import {
+  compactQuadGeometry,
+  extractMainThreadSceneData,
   packGeometryRecord,
   quantizeCampusGeometries,
   quantizeSurroundingsGeometries,
+  type SceneDataFilter,
 } from './geometry-transfer';
 import { createProjection } from './projection';
 import { addWorldBuildingUV, addWorldSurfaceUV } from './texture-ground';
@@ -14,7 +17,7 @@ import type { CampusData } from './types';
 type WorkerRequest =
   | CampusData
   | { kind: 'campus'; data: CampusData }
-  | { kind: 'campus-raw'; campusBuf: ArrayBuffer; treesBuf: ArrayBuffer | null }
+  | { kind: 'campus-raw'; campusBuf: ArrayBuffer; treesBuf: ArrayBuffer | null; filter?: SceneDataFilter }
   | { kind: 'surroundings'; data: CampusData };
 
 // The projection is derived from the data alone, so it matches the main thread's.
@@ -25,12 +28,15 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
     const kind = isEnvelope ? payload.kind : 'campus';
 
     let data: CampusData;
+    let sceneFilter: SceneDataFilter | undefined;
     if (kind === 'campus-raw') {
-      const { campusBuf, treesBuf } = payload as {
+      const { campusBuf, treesBuf, filter } = payload as {
         kind: 'campus-raw';
         campusBuf: ArrayBuffer;
         treesBuf: ArrayBuffer | null;
+        filter?: SceneDataFilter;
       };
+      sceneFilter = filter;
       const decoder = new TextDecoder();
       data = JSON.parse(decoder.decode(campusBuf)) as CampusData;
       data.buildings = uniqueBuildingFootprints(data.buildings);
@@ -45,6 +51,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
 
     if (kind === 'surroundings') {
       const geoms = buildSurroundingsGeometries(data, proj);
+      compactQuadGeometry(geoms.buildings);
       addWorldBuildingUV(geoms.buildings);
       addWorldSurfaceUV(geoms.roads);
       addWorldSurfaceUV(geoms.areas);
@@ -55,12 +62,21 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
     }
 
     const geoms = buildSceneGeometries(data, proj);
+    compactQuadGeometry(geoms.buildings);
     addWorldBuildingUV(geoms.buildings);
     addWorldSurfaceUV(geoms.roads);
     addWorldSurfaceUV(geoms.areas);
     setWaterUVs(geoms.water);
     quantizeCampusGeometries(geoms);
     const { packed, transfer } = packGeometryRecord(geoms);
+    if (kind === 'campus-raw') {
+      const sceneData = extractMainThreadSceneData(data, sceneFilter);
+      (self as unknown as DedicatedWorkerGlobalScope).postMessage(
+        { ok: true, packed, sceneData },
+        transfer,
+      );
+      return;
+    }
     (self as unknown as DedicatedWorkerGlobalScope).postMessage({ ok: true, packed }, transfer);
   } catch (error) {
     (self as unknown as DedicatedWorkerGlobalScope).postMessage({ ok: false, error: String(error) });

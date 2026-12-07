@@ -5,8 +5,6 @@ const BASE_URL = import.meta.env.BASE_URL || '/';
 
 let campusDataPromise: Promise<CampusData> | null = null;
 let campusTreesPromise: Promise<CampusData['trees'] | undefined> | null = null;
-let pendingCampusBuffer: ArrayBuffer | null = null;
-let pendingTreesBuffer: ArrayBuffer | null = null;
 
 /**
  * Fetches and caches the deduplicated campus-data.json payload across scene
@@ -18,15 +16,12 @@ export function loadCampusData(): Promise<CampusData> {
     campusDataPromise = fetch(`${BASE_URL}campus-data.json`)
       .then(async (res) => {
         if (!res.ok) throw new Error(`Failed to load campus-data.json (HTTP ${res.status})`);
-        const buf = await res.arrayBuffer();
-        pendingCampusBuffer = buf;
-        const data = JSON.parse(new TextDecoder().decode(buf)) as CampusData;
+        const data = (await res.json()) as CampusData;
         data.buildings = uniqueBuildingFootprints(data.buildings);
         return data;
       })
       .catch((error) => {
         campusDataPromise = null;
-        pendingCampusBuffer = null;
         throw error;
       });
   }
@@ -37,28 +32,27 @@ export function loadCampusData(): Promise<CampusData> {
 export function loadCampusTrees(): Promise<CampusData['trees'] | undefined> {
   if (!campusTreesPromise) {
     campusTreesPromise = fetch(`${BASE_URL}campus-trees.json`)
-      .then(async (res) => {
-        if (!res.ok) return undefined;
-        const buf = await res.arrayBuffer();
-        pendingTreesBuffer = buf;
-        return JSON.parse(new TextDecoder().decode(buf)) as CampusData['trees'];
-      })
-      .catch(() => {
-        pendingTreesBuffer = null;
-        return undefined;
-      });
+      .then((res) => (res.ok ? (res.json() as Promise<CampusData['trees']>) : undefined))
+      .catch(() => undefined);
   }
   return campusTreesPromise;
 }
 
-/** One-shot claim of the fetched raw ArrayBuffers for zero-copy worker transfer. */
-export function consumePendingCampusBuffers(): {
-  campus: ArrayBuffer | null;
-  trees: ArrayBuffer | null;
-} {
-  const campus = pendingCampusBuffer;
-  const trees = pendingTreesBuffer;
-  pendingCampusBuffer = null;
-  pendingTreesBuffer = null;
-  return { campus, trees };
+/**
+ * Fetches raw ArrayBuffers for campus-data.json and campus-trees.json without
+ * parsing or allocating on the main thread, ready to transfer zero-copy to the worker.
+ */
+export async function fetchCampusRawBuffers(): Promise<{
+  campusBuf: ArrayBuffer;
+  treesBuf: ArrayBuffer | null;
+}> {
+  const campusPromise = fetch(`${BASE_URL}campus-data.json`).then((res) => {
+    if (!res.ok) throw new Error(`Failed to load campus-data.json (HTTP ${res.status})`);
+    return res.arrayBuffer();
+  });
+  const treesPromise = fetch(`${BASE_URL}campus-trees.json`)
+    .then((res) => (res.ok ? res.arrayBuffer() : null))
+    .catch(() => null);
+  const [campusBuf, treesBuf] = await Promise.all([campusPromise, treesPromise]);
+  return { campusBuf, treesBuf };
 }

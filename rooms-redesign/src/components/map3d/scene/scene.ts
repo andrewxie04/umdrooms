@@ -17,12 +17,16 @@ import { MapControls } from './controls';
 import { campusFrameInterval, campusPixelRatio, deferAmbientFrame } from './render-budget';
 import type { CameraPose } from './controls';
 import {
-  buildSceneGeometriesOffThread,
+  buildCampusFromRawOffThread,
+  compactQuadGeometry,
+  extractMainThreadSceneData,
   quantizeCampusGeometries,
   startGeometryWorker,
+  type SceneDataFilter,
 } from './geometry-transfer';
 import { extrudeBuildingSolid, HIGHLIGHT_MARGIN, HIGHLIGHT_OUTSET } from './building-solid';
-import { consumePendingCampusBuffers, loadCampusData, loadCampusTrees } from './campus-data-cache';
+import { fetchCampusRawBuffers, loadCampusData, loadCampusTrees } from './campus-data-cache';
+import { uniqueBuildingFootprints } from './building-footprints';
 import { RESIDENCE_HALLS } from '@/lib/residenceHalls';
 import { extrudeFootprint, mergeAll, outsetRing, ringToShapePoints } from './geom-utils';
 import { buildDrivingCarGeometry } from './cars';
@@ -161,29 +165,43 @@ function makeRadialGlowTexture(): THREE.CanvasTexture {
   return new THREE.CanvasTexture(cv);
 }
 
+function buildMainThreadSceneFilter(): SceneDataFilter {
+  const targets = PARKING_HIGHLIGHT_TARGETS as unknown as Record<
+    string,
+    { buildingId?: string; areaIndices?: number[] }
+  >;
+  const keepBuildingIds = new Set<string>(['way/980371045']); // SECU Stadium (unnamed in OSM)
+  for (const hall of RESIDENCE_HALLS) keepBuildingIds.add(hall.id);
+  const keepAreaIndices = new Set<number>();
+  for (const target of Object.values(targets)) {
+    if (target.buildingId) keepBuildingIds.add(target.buildingId);
+    for (const idx of target.areaIndices ?? []) keepAreaIndices.add(idx);
+  }
+  return {
+    keepBuildingIds: [...keepBuildingIds],
+    keepAreaIndices: [...keepAreaIndices],
+  };
+}
+
 export async function createCampusScene(
   container: HTMLElement,
   opts: { darkMode: boolean; timeMode?: SceneTimeMode; initialHomeScreenX?: number },
 ): Promise<CampusSceneHandleV2> {
-  // Both datasets are needed before geometry can be built. Start the smaller
-  // tree request while the campus response is still downloading/parsing.
-  const campusPromise = loadCampusData();
-  // Load the geometry worker's script alongside the data it will process.
+  // Fetch raw bytes + spin up the worker together; parse JSON once inside the
+  // worker so the main thread avoids parsing/retaining the full 1.74 MB dump.
+  const rawPromise = fetchCampusRawBuffers();
   const geometryWorker = startGeometryWorker();
-  const treesPromise = loadCampusTrees();
-  let rawData: CampusData;
+  let campusBuf: ArrayBuffer;
+  let treesBuf: ArrayBuffer | null;
   try {
-    rawData = await campusPromise;
+    ({ campusBuf, treesBuf } = await rawPromise);
   } catch (err) {
     geometryWorker?.terminate();
     throw err;
   }
-  // The separate snapshot comes from UMD's campus plant inventory. If it is
-  // unavailable, the handful of OSM points in campus-data remain usable.
-  const loadedTrees = await treesPromise;
-  const rawBuffers = consumePendingCampusBuffers();
-  const data: CampusData = loadedTrees ? { ...rawData, trees: loadedTrees } : rawData;
-  const proj = createProjection(data);
+
+  const sceneFilter = buildMainThreadSceneFilter();
+  const workerPromise = buildCampusFromRawOffThread(campusBuf, treesBuf, sceneFilter, geometryWorker);
 
   // -- renderer ---------------------------------------------------------------
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -213,9 +231,55 @@ export async function createCampusScene(
   scene.fog = fog;
   const camera = new THREE.PerspectiveCamera(FOV, 1, 30, 11000);
 
-  // Dispatch worker geometry build before main-thread textures/routes/fountain
-  // so both run in parallel instead of idling the main thread on await.
-  const geomsPromise = buildSceneGeometriesOffThread(data, proj, geometryWorker, rawBuffers);
+  // Generate procedural textures while the worker parses JSON and builds geometry.
+  const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+  const groundTexture = makeGroundTexture(9000, maxAnisotropy);
+  const surfaceTexture = makeSurfaceTexture(maxAnisotropy);
+  const buildingTexture = makeBuildingTexture(maxAnisotropy);
+  const waterNormalMap = createWaterNormalMap();
+  const lampPoolTexture = makeRadialGlowTexture();
+
+  // -- merged campus geometry + trimmed sceneData --------------------------------
+  let workerResult: { geoms: Awaited<ReturnType<typeof import('./geometry').buildSceneGeometries>>; sceneData: CampusData } | null = null;
+  try {
+    workerResult = await workerPromise;
+  } catch (error) {
+    console.warn('Building campus geometry on the main thread:', error);
+  }
+
+  let data: CampusData;
+  let proj: ReturnType<typeof createProjection>;
+  let geoms: Awaited<ReturnType<typeof import('./geometry').buildSceneGeometries>>;
+  if (workerResult) {
+    geoms = workerResult.geoms;
+    data = workerResult.sceneData;
+    proj = createProjection(data);
+  } else {
+    // Fallback when Workers are unavailable or the worker errored after transfer.
+    let fullData: CampusData;
+    if (campusBuf.byteLength > 0) {
+      const decoder = new TextDecoder();
+      fullData = JSON.parse(decoder.decode(campusBuf)) as CampusData;
+      fullData.buildings = uniqueBuildingFootprints(fullData.buildings);
+      if (treesBuf && treesBuf.byteLength > 0) {
+        fullData.trees = JSON.parse(decoder.decode(treesBuf)) as CampusData['trees'];
+      }
+    } else {
+      const [loadedCampus, loadedTrees] = await Promise.all([loadCampusData(), loadCampusTrees()]);
+      fullData = loadedTrees ? { ...loadedCampus, trees: loadedTrees } : loadedCampus;
+    }
+    proj = createProjection(fullData);
+    const { buildSceneGeometries } = await import('./geometry');
+    geoms = buildSceneGeometries(fullData, proj);
+    data = extractMainThreadSceneData(fullData, sceneFilter);
+  }
+
+  if (!geoms.buildings.index && !geoms.buildings.getAttribute('uv')) compactQuadGeometry(geoms.buildings);
+  if (!geoms.buildings.getAttribute('uv')) addWorldBuildingUV(geoms.buildings);
+  if (!geoms.roads.getAttribute('uv')) addWorldSurfaceUV(geoms.roads);
+  if (!geoms.areas.getAttribute('uv')) addWorldSurfaceUV(geoms.areas);
+  if (!geoms.water.getAttribute('uv')) setWaterUVs(geoms.water);
+  if (!geoms.buildings.getAttribute('normal')?.normalized) quantizeCampusGeometries(geoms);
 
   // Room metadata points can sit tens of meters away from the visible model.
   // Use the largest mapped footprint for each code as the marker/fly target.
@@ -246,23 +310,8 @@ export async function createCampusScene(
     });
   }
 
-  // Generate procedural textures and fountain while the worker builds geometry.
-  const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
-  const groundTexture = makeGroundTexture(9000, maxAnisotropy);
-  const surfaceTexture = makeSurfaceTexture(maxAnisotropy);
-  const buildingTexture = makeBuildingTexture(maxAnisotropy);
-  const waterNormalMap = createWaterNormalMap();
-  const lampPoolTexture = makeRadialGlowTexture();
   const fountainGeometry = buildMallFountain(data, proj);
   if (fountainGeometry) setWaterUVs(fountainGeometry.water);
-
-  // -- merged campus geometry ------------------------------------------------------
-  const geoms = await geomsPromise;
-  if (!geoms.buildings.getAttribute('uv')) addWorldBuildingUV(geoms.buildings);
-  if (!geoms.roads.getAttribute('uv')) addWorldSurfaceUV(geoms.roads);
-  if (!geoms.areas.getAttribute('uv')) addWorldSurfaceUV(geoms.areas);
-  if (!geoms.water.getAttribute('uv')) setWaterUVs(geoms.water);
-  if (!geoms.buildings.getAttribute('normal')?.normalized) quantizeCampusGeometries(geoms);
 
   // Lightweight 2D AABB broad-phase + lazy extruded pick meshes keep startup
   // and hover picking cheap without importing landmark builders on the main thread.
