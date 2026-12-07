@@ -3,11 +3,14 @@
 # `base` makes Netlify run installs/build inside rooms-redesign; `publish`
 # and `functions` are resolved relative to that base, hence `dist` and
 # `../netlify/functions` (the functions directory stays at the repo root,
-# unchanged). Netlify auto-installs the app's own package-lock deps in base.
+# unchanged). Netlify auto-installs the app's own package-lock deps in base,
+# which skips the repo root `package.json` holding runtime deps (`cheerio`)
+# for `../netlify/functions/dining-status.js` and `libcal-booking-*.js`, so we
+# install root production deps before building.
 
 [build]
   base = "rooms-redesign"
-  command = "npm run build"
+  command = "npm ci --prefix .. --omit=dev && npm run build"
   publish = "dist"
   functions = "../netlify/functions"
 
