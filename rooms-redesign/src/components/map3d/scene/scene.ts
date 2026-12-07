@@ -1651,7 +1651,7 @@ export async function createCampusScene(
       const centered = targetForScreenAnchor(
         point, distance, goal.phi, goal.theta, anchor.screenX, anchor.screenY,
       );
-      controls.flyTo({ ...centered, distance }, 320);
+      controls.flyTo({ ...centered, distance }, 380);
     },
 
     flyTo(t): void {

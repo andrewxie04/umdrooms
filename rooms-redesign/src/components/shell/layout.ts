@@ -44,12 +44,28 @@ export function mobileSheetSnapPoints(viewportHeight: number, compactDetail = fa
   ];
 }
 
+/** Horizontal fraction [0.5, 0.76] placing targets dead-center in the exposed
+ * map area between the left side panel (if shown) and the right control rail. */
+export function sidePanelScreenX(
+  viewportWidth: number,
+  isLandscape: boolean,
+  browsePanelHidden: boolean,
+): number {
+  if (browsePanelHidden || viewportWidth <= 0) return 0.5;
+  const panelRight = isLandscape
+    ? 8 + Math.min(340, viewportWidth * 0.50)
+    : 16 + Math.min(352, viewportWidth * 0.34);
+  const rightRail = isLandscape ? 48 : 56;
+  const exposedRight = Math.max(panelRight + 40, viewportWidth - rightRail);
+  return Math.min(0.76, Math.max(0.5, (panelRight + exposedRight) / (2 * viewportWidth)));
+}
+
 export function mobileSelectionScreenY(viewportHeight: number, compactDetail = false, briefKind: BriefDetailKind = null): number {
   const points = mobileSheetSnapPoints(viewportHeight, compactDetail, briefKind);
   const detailSheetFraction = compactDetail ? points[0] : points[1];
   const exposedMap = 1 - detailSheetFraction;
   // The target is a ground point; the building's facade and roof project
-  // above it at a pitched camera angle. Put the ground point lower so the
-  // *building* sits midway between the controls and the detail sheet.
-  return exposedMap * (briefKind ? 0.55 : compactDetail ? 0.68 : 0.5);
+  // above it at a pitched camera angle. Put the ground point slightly below
+  // the exposed midpoint so the 3D building mass sits visually centered.
+  return exposedMap * (briefKind ? 0.55 : compactDetail ? 0.58 : 0.5);
 }

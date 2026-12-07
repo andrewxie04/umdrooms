@@ -37,7 +37,12 @@ import type { BuildingEntry, DiningHall, ParkingLot, Status } from '@/types/camp
 import { HOME_VIEW, HOME_VIEW_2D } from './scene/home-view';
 import type { CampusSceneHandleV2, SceneTimeMode } from './scene/scene';
 import MapLegendChip3D from './MapLegendChip3D';
-import { LANDSCAPE_SIDE_QUERY, SIDE_PANEL_QUERY, mobileSelectionScreenY } from '@/components/shell/layout';
+import {
+  LANDSCAPE_SIDE_QUERY,
+  SIDE_PANEL_QUERY,
+  mobileSelectionScreenY,
+  sidePanelScreenX,
+} from '@/components/shell/layout';
 import { useMediaQuery } from '@/components/shell/useMediaQuery';
 
 export { default as MapLegendChip3D } from './MapLegendChip3D';
@@ -293,33 +298,34 @@ function hasSidePanel(): boolean {
 }
 
 function selectionScreenAnchor(target?: ResolvedTarget | null) {
-  // Short phones have a narrow strip between the top controls and detail
-  // sheet. Keep the building in that strip instead of tucking its roof behind
-  // the control tray.
+  if (hasSidePanel()) {
+    const hidden = useCampusStore.getState().browsePanelHidden;
+    const landscape = window.matchMedia(LANDSCAPE_SIDE_QUERY).matches;
+    return {
+      screenX: sidePanelScreenX(window.innerWidth, landscape, hidden),
+      // Slightly below 0.5 so 3D building roofs/facades sit vertically centered.
+      screenY: 0.53,
+    };
+  }
   const mobileY = mobileSelectionScreenY(
     window.innerHeight,
     Boolean(target?.compactPlace),
     target?.mapBuildingId ? 'map' : target?.residenceId ? 'residence' : null,
   );
   return {
-    // The phone's map controls occupy the upper-right corner of the exposed
-    // strip; a slight left bias keeps broad roofs clear of that tray.
-    screenX: hasSidePanel()
-      ? useCampusStore.getState().browsePanelHidden ? 0.5 : 0.72
-      : 0.44,
-    screenY: hasSidePanel() ? 0.5 : mobileY,
+    screenX: 0.5,
+    screenY: mobileY,
   };
 }
 
 function homeScreenAnchor() {
-  if (!hasSidePanel() || useCampusStore.getState().browsePanelHidden)
-    return { screenX: 0.5, screenY: 0.5 };
-  const width = window.innerWidth;
+  if (!hasSidePanel()) return { screenX: 0.5, screenY: 0.5 };
+  const hidden = useCampusStore.getState().browsePanelHidden;
   const landscape = window.matchMedia(LANDSCAPE_SIDE_QUERY).matches;
-  const panelRight = landscape
-    ? 8 + Math.min(340, width * 0.50)
-    : 16 + Math.min(352, width * 0.34);
-  return { screenX: Math.min(0.8, 0.5 + panelRight / (2 * width)), screenY: 0.5 };
+  return {
+    screenX: sidePanelScreenX(window.innerWidth, landscape, hidden),
+    screenY: 0.5,
+  };
 }
 
 const CODE_BEARING: Record<string, number> = {
@@ -409,7 +415,7 @@ function selectionBearing(
   return {};
 }
 
-function selectionZoom(target: ResolvedTarget): number {
+function baseSelectionZoom(target: ResolvedTarget): number {
   if (target.code === 'HBK') return 18.8;
   if (target.isRoom) return 18.2;
   if (target.code === 'EGR' || target.code === 'CHM' || target.code === 'ANS' || target.code === 'PAC') return 17.5;
@@ -435,6 +441,11 @@ function selectionZoom(target: ResolvedTarget): number {
     || target.residenceId === 'way/23585307' || target.residenceId === 'way/23891435'
     || target.residenceId === 'way/23579434' || target.residenceId === 'way/23546215') return 18.55;
   return 18;
+}
+
+function selectionZoom(target: ResolvedTarget): number {
+  const base = baseSelectionZoom(target);
+  return hasSidePanel() ? base : Math.max(16.4, base - 0.35);
 }
 
 function matchesSelectedPoint(s: CampusStore, lat: number, lng: number): boolean {
@@ -1226,6 +1237,13 @@ export default function CampusMap3D() {
         // Backing out of a detail panel (selection cleared) returns the
         // camera to the canonical HOME_VIEW load-in pose.
         if (!s.selected && prev.selected) goHomeRef.current();
+      } else if (s.browsePanelHidden !== prev.browsePanelHidden && hasSidePanel() && s.selected) {
+        const h = handleRef.current;
+        const target = resolveSelectionTarget(s, h?.getBuildingCenter.bind(h));
+        if (target && h) {
+          lastTargetRef.current = { lat: target.lat, lng: target.lng };
+          h.flyTo({ lat: target.lat, lng: target.lng, ...selectionScreenAnchor(target) });
+        }
       }
     });
 

@@ -7,7 +7,7 @@ import {
   roomSelectionId,
 } from '../browse/utils';
 import type { BuildingEntry, RoomEntry } from '../../types/campus';
-import { mobileSelectionScreenY, mobileSheetSnapPoints } from '../shell/layout';
+import { mobileSelectionScreenY, mobileSheetSnapPoints, sidePanelScreenX } from '../shell/layout';
 
 const room: RoomEntry = {
   id: '1100/A',
@@ -56,7 +56,7 @@ describe('phone map and detail sheet framing', () => {
   it.each([667, 844])('keeps a selected building visible above its compact sheet at %ipx height', (height) => {
     const detailTop = 1 - mobileSheetSnapPoints(height, true)[0];
     expect(detailTop).toBeGreaterThan(0.4);
-    expect(mobileSelectionScreenY(height, true)).toBeCloseTo(detailTop * 0.68);
+    expect(mobileSelectionScreenY(height, true)).toBeCloseTo(detailTop * 0.58);
   });
   it.each([667, 844])('fits a short place sheet without hiding the map at %ipx height', (height) => {
     const [peek, middle] = mobileSheetSnapPoints(height, true, 'map');
@@ -68,6 +68,20 @@ describe('phone map and detail sheet framing', () => {
     const [peek] = mobileSheetSnapPoints(height, true, 'residence');
     expect(peek * height).toBeCloseTo(350, 0);
     expect(mobileSelectionScreenY(height, true, 'residence')).toBeCloseTo((1 - peek) * 0.55);
+  });
+  it('centers desktop and landscape targets dynamically inside the exposed viewport', () => {
+    expect(sidePanelScreenX(1280, false, true)).toBe(0.5);
+    expect(sidePanelScreenX(720, true, true)).toBe(0.5);
+    // Wide desktop: centers between left panel and right controls, never pushed to 0.72
+    for (const width of [966, 1280, 1440, 1728]) {
+      const x = sidePanelScreenX(width, false, false);
+      expect(x).toBeGreaterThan(0.55);
+      if (width >= 1280) expect(x).toBeLessThan(0.66);
+    }
+    // Landscape phone uses narrow side panel + tighter right margin
+    const landscapeX = sidePanelScreenX(720, true, false);
+    expect(landscapeX).toBeGreaterThan(0.65);
+    expect(landscapeX).toBeLessThan(0.76);
   });
 });
 

@@ -9,7 +9,7 @@
 // - right-drag or ctrl/meta-drag: rotate + pitch
 // - 2-finger: pan + pinch zoom around midpoint; deliberate twist rotates
 // - exponential damping; pan clamped to campus +/-panBound, distance and
-//   polar clamped; flyTo tween (easeInOutCubic) cancelled by pointer input.
+//   polar clamped; flyTo tween (easeMapGlide) cancelled by pointer input.
 //
 import * as THREE from 'three';
 
@@ -35,7 +35,7 @@ export interface MapControlsOptions {
   panBound: number;
 }
 
-const DAMPING = 14; // 1/s exponential approach toward the goal pose
+const DAMPING = 10.5; // 1/s exponential approach toward the goal pose
 const EPS_PAN = 0.05;
 const EPS_DISTANCE = 0.05;
 const EPS_ANGLE = 1e-4;
@@ -51,8 +51,12 @@ const MAX_TWIST_STEP = Math.PI / 4; // reject pointer swaps / crossings
 const MIN_EFFECTIVE_PHI = 0.02; // avoids a degenerate straight-down lookAt
 const CHILD_DRAG_CAPTURE_PX = 6; // wait for small drag before capturing child marker taps
 
-function easeInOutCubic(t: number): number {
-  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+function easeMapGlide(t: number): number {
+  // Blend C² quintic smootherstep with half-cosine: zero velocity and gentle
+  // acceleration at takeoff/landing without an overly fast midpoint rush.
+  const smoother = t * t * t * (t * (t * 6 - 15) + 10);
+  const sine = 0.5 - 0.5 * Math.cos(Math.PI * t);
+  return 0.45 * smoother + 0.55 * sine;
 }
 
 interface PinchMetrics {
@@ -164,7 +168,7 @@ export class MapControls {
     return { ...this.goal };
   }
 
-  /** Starts a smooth easeInOutCubic tween toward the target pose. When durationMs
+  /** Starts a smooth C² easeMapGlide tween toward the target pose. When durationMs
    * is omitted, duration scales organically with travel distance and bearing sweep. */
   flyTo(partial: Partial<CameraPose>, durationMs?: number): void {
     const to: CameraPose = { ...this.goal };
@@ -184,13 +188,16 @@ export class MapControls {
     const dTheta = Math.abs(to.theta - this.cur.theta);
     const dLogDist = Math.abs(Math.log(to.distance / Math.max(1, this.cur.distance)));
     const adaptiveMs = THREE.MathUtils.clamp(
-      950 + Math.min(550, horizDist * 0.65) + Math.min(250, dTheta * 120) + Math.min(200, dLogDist * 130),
-      950,
-      1650,
+      1250
+        + Math.min(600, horizDist * 0.85)
+        + Math.min(320, dTheta * 165)
+        + Math.min(280, dLogDist * 185),
+      1250,
+      2100,
     );
     const durMs = durationMs ?? adaptiveMs;
-    const arcBoost = horizDist > 240 && Math.max(this.cur.distance, to.distance) < 600
-      ? Math.min(0.45, (horizDist - 240) / 1400)
+    const arcBoost = horizDist > 160 && Math.max(this.cur.distance, to.distance) < 680
+      ? Math.min(0.46, (horizDist - 160) / 1350)
       : 0;
     this.tween = {
       t: 0,
@@ -212,7 +219,7 @@ export class MapControls {
    * pending goal, so taps during the animation accumulate predictably. */
   zoomBy(factor: number): void {
     if (!Number.isFinite(factor) || factor <= 0) return;
-    this.flyTo({ distance: this.zoomDistance(factor) }, 320);
+    this.flyTo({ distance: this.zoomDistance(factor) }, 380);
   }
 
   /** Keep a button zoom moving in the direction the user tapped even if a
@@ -232,12 +239,13 @@ export class MapControls {
     if (this.tween) {
       this.tween.t += dt;
       const p = Math.min(1, this.tween.t / this.tween.dur);
-      const e = easeInOutCubic(p);
+      const e = easeMapGlide(p);
       const { from, to, arcBoost } = this.tween;
       this.cur.x = THREE.MathUtils.lerp(from.x, to.x, e);
       this.cur.z = THREE.MathUtils.lerp(from.z, to.z, e);
+      const arcSin = arcBoost > 0 ? Math.sin(Math.PI * p) : 0;
       this.cur.distance = from.distance * Math.pow(to.distance / from.distance, e)
-        * (arcBoost > 0 ? Math.exp(arcBoost * Math.sin(Math.PI * p)) : 1);
+        * (arcBoost > 0 ? Math.exp(arcBoost * arcSin * arcSin) : 1);
       this.cur.theta = THREE.MathUtils.lerp(from.theta, to.theta, e);
       this.cur.phi = THREE.MathUtils.lerp(from.phi, to.phi, e);
       if (p >= 1) {

@@ -226,13 +226,17 @@ describe('two-finger map navigation', () => {
     try {
       controls.setPose({ x: 0, z: 0, distance: 320, theta: 0 });
       controls.flyTo({ x: 900, z: 0, distance: 320, theta: Math.PI });
-      // At 0.7s (old fixed duration), a long cross-campus glide must still be in flight.
-      controls.update(0.7);
+      // Gentle takeoff: small step starts smoothly without a sudden initial jump.
+      controls.update(0.05);
+      expect(controls.getPose().x).toBeLessThan(5);
+      expect(controls.getPose().distance).toBeLessThan(322);
+      // At 0.7s, a long cross-campus glide must still be smoothly in flight.
+      controls.update(0.65);
       expect(controls.isMoving()).toBe(true);
       expect(controls.getPose().x).toBeLessThan(890);
       // Long lateral hop at street distance lifts slightly mid-flight so it doesn't feel like teleporting.
       expect(controls.getPose().distance).toBeGreaterThan(340);
-      controls.update(1.2);
+      controls.update(1.5);
       expect(controls.getPose().x).toBeCloseTo(900, 1);
       expect(controls.getPose().distance).toBeCloseTo(320, 1);
     } finally { controls.dispose(); }
